@@ -1,0 +1,15 @@
+node_modules/
+.env
+*.log
+npm-debug.log*
+.DS_Store
+
+# Keep required app files tracked
+!package.json
+!package-lock.json
+!public/
+!server/
+!scripts/
+!README.md
+!README-*.md
+!README-*.txt
