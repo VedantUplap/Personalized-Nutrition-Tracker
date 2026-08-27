@@ -13,3 +13,6 @@ npm-debug.log*
 !README.md
 !README-*.md
 !README-*.txt
+ml-service/venv/
+__pycache__/
+*.pyc
