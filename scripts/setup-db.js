@@ -19393,6 +19393,60 @@ async function main() {
     `);
     console.log('   ✅ Table 4 — daily_summary (date, total calories, protein, carbs, fats + goals)');
 
+    // ─────────────────────────────────────────────────────────────────
+    // TABLE 5 — user_health_history
+    //   Tracks weight changes & daily intake history over time
+    // ─────────────────────────────────────────────────────────────────
+    await conn.query(`
+        CREATE TABLE IF NOT EXISTS user_health_history (
+            id              INT AUTO_INCREMENT PRIMARY KEY,
+            user_id         INT NOT NULL,
+            recorded_date   DATE NOT NULL,
+            weight_kg       DECIMAL(5,1),
+            calories_intake DECIMAL(8,2) DEFAULT 0,
+            created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_user_health_date (user_id, recorded_date),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    console.log('   ✅ Table 5 — user_health_history (weight logs & intake timeline)');
+
+    // ─────────────────────────────────────────────────────────────────
+    // TABLE 6 — ml_predictions
+    //   Stores ML predictions audit trail per model version
+    // ─────────────────────────────────────────────────────────────────
+    await conn.query(`
+        CREATE TABLE IF NOT EXISTS ml_predictions (
+            id              INT AUTO_INCREMENT PRIMARY KEY,
+            user_id         INT NOT NULL,
+            model_type      VARCHAR(50) NOT NULL,
+            model_version   VARCHAR(20) NOT NULL DEFAULT 'v1',
+            prediction_data JSON NOT NULL,
+            created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_user_model (user_id, model_type),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    console.log('   ✅ Table 6 — ml_predictions (model prediction history)');
+
+    // ─────────────────────────────────────────────────────────────────
+    // TABLE 7 — recommendation_feedback
+    //   Tracks user actions on food recommendations for ML ranking feedback loop
+    // ─────────────────────────────────────────────────────────────────
+    await conn.query(`
+        CREATE TABLE IF NOT EXISTS recommendation_feedback (
+            id           INT AUTO_INCREMENT PRIMARY KEY,
+            user_id      INT NOT NULL,
+            food_item_id INT NOT NULL,
+            action       ENUM('accepted', 'rejected', 'consumed', 'skipped') NOT NULL,
+            created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_user_food (user_id, food_item_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (food_item_id) REFERENCES food_items(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    console.log('   ✅ Table 7 — recommendation_feedback (user recommendation interactions)');
+
     console.log('\n   Replacing food_items dataset...');
 
     // Completely remove the old food dataset.

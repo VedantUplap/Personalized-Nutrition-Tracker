@@ -21,7 +21,7 @@ class Dashboard {
         this.setupLogout();
         this.setupEventListeners();
         try {
-            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods()]);
+            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods(), this.loadAIOverview(), this.loadAIRecommendations()]);
             this.updateStreak();
         } catch (err) {
             this.showToast('Error loading data: ' + err.message, 'error');
@@ -215,6 +215,12 @@ class Dashboard {
         document.getElementById('modalBackdrop').addEventListener('click',() => this.closeModal());
         document.getElementById('modalAddBtn').addEventListener('click', () => {
             if (this.currentModalFood) { this.addToCart(this.currentModalFood); this.closeModal(); }
+        });
+        const planBtn = document.getElementById('generateMealPlanBtn');
+        if (planBtn) planBtn.addEventListener('click', () => this.loadMealPlan());
+        const closePlanBtn = document.getElementById('closeMealPlanModal');
+        if (closePlanBtn) closePlanBtn.addEventListener('click', () => {
+            document.getElementById('mealPlanModal').style.display = 'none';
         });
     }
 
@@ -669,6 +675,227 @@ class Dashboard {
     closeModal() {
         document.getElementById('foodModal').style.display = 'none';
         this.currentModalFood = null;
+    }
+
+    async loadAIOverview() {
+        try {
+            const data = await API.ml.overview();
+            
+            // 1. Render PNIS Score Card
+            if (data.pnis) {
+                document.getElementById('pnisScore').textContent = data.pnis.pnis_score;
+                document.getElementById('pnisGrade').textContent = data.pnis.grade;
+                document.getElementById('pnisStatus').textContent = data.pnis.status_summary;
+                
+                document.getElementById('pnisCalScore').textContent = `${data.pnis.calorie_adherence_subscore}%`;
+                document.getElementById('pnisCalFill').style.width = `${data.pnis.calorie_adherence_subscore}%`;
+                
+                document.getElementById('pnisProtScore').textContent = `${data.pnis.protein_adequacy_subscore}%`;
+                document.getElementById('pnisProtFill').style.width = `${data.pnis.protein_adequacy_subscore}%`;
+                
+                document.getElementById('pnisFibScore').textContent = `${data.pnis.fiber_adequacy_subscore}%`;
+                document.getElementById('pnisFibFill').style.width = `${data.pnis.fiber_adequacy_subscore}%`;
+                
+                document.getElementById('pnisDivScore').textContent = `${data.pnis.diet_diversity_subscore}%`;
+                document.getElementById('pnisDivFill').style.width = `${data.pnis.diet_diversity_subscore}%`;
+            }
+            
+            // 2. Render Calorie Target Prediction
+            if (data.calorie_target) {
+                document.getElementById('adaptiveCalTarget').textContent = Number(data.calorie_target.predicted_target).toLocaleString();
+                document.getElementById('calModelVersion').textContent = data.calorie_target.model_version;
+                const adj = data.calorie_target.adaptive_adjustment;
+                const adjTag = document.getElementById('adaptiveCalAdj');
+                if (adj > 0) {
+                    adjTag.textContent = `+${adj} kcal adjustment`;
+                    adjTag.className = 'pred-adj-tag';
+                } else if (adj < 0) {
+                    adjTag.textContent = `${adj} kcal adjustment`;
+                    adjTag.className = 'pred-adj-tag';
+                } else {
+                    adjTag.textContent = `Target baseline matched`;
+                    adjTag.className = 'pred-adj-tag';
+                }
+                document.getElementById('adaptiveCalDesc').textContent = data.calorie_target.explanation;
+            }
+            
+            // 3. Render Goal Adherence Prediction
+            if (data.adherence) {
+                document.getElementById('adherencePct').textContent = `${data.adherence.predicted_adherence_pct}%`;
+                document.getElementById('adhModelVersion').textContent = data.adherence.model_version;
+                const badge = document.getElementById('adherenceRiskBadge');
+                badge.textContent = `Risk: ${data.adherence.adherence_risk}`;
+                badge.className = `badge-risk ${data.adherence.adherence_risk.toLowerCase()}`;
+                
+                const factorsContainer = document.getElementById('adherenceFactors');
+                factorsContainer.innerHTML = '';
+                (data.adherence.positive_factors || []).forEach(f => {
+                    const div = document.createElement('div');
+                    div.className = 'factor-pos';
+                    div.textContent = f;
+                    factorsContainer.appendChild(div);
+                });
+                (data.adherence.risk_factors || []).forEach(f => {
+                    const div = document.createElement('div');
+                    div.className = 'factor-risk';
+                    div.textContent = f;
+                    factorsContainer.appendChild(div);
+                });
+            }
+            
+            // 4. Render Predicted Nutritional Risks
+            if (data.nutritional_risks && data.nutritional_risks.nutritional_risks) {
+                const risksGrid = document.getElementById('risksGrid');
+                risksGrid.innerHTML = '';
+                data.nutritional_risks.nutritional_risks.forEach(r => {
+                    const card = document.createElement('div');
+                    card.className = `risk-card ${r.risk_level.toLowerCase()}`;
+                    card.innerHTML = `
+                        <div class="risk-head">
+                            <span class="risk-title">${r.nutrient} Gap</span>
+                            <span class="risk-prob">${Math.round(r.probability * 100)}% prob</span>
+                        </div>
+                        <div class="risk-status">${r.status} (${r.risk_level} Risk)</div>
+                        <div class="risk-rec">${r.recommendation}</div>
+                    `;
+                    risksGrid.appendChild(card);
+                });
+            }
+        } catch (err) {
+            console.warn('[NutriTrack AI] Overview render warning:', err);
+        }
+    }
+
+    async loadAIRecommendations() {
+        try {
+            const data = await API.ml.recommendations(6);
+            const grid = document.getElementById('aiRecommendationsGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            
+            if (!data.recommendations || data.recommendations.length === 0) {
+                grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No recommendations available right now.</div>';
+                return;
+            }
+            
+            data.recommendations.forEach(rec => {
+                const card = document.createElement('div');
+                card.className = 'ai-rec-card';
+                card.innerHTML = `
+                    <div>
+                        <div class="ai-rec-header">
+                            <span class="ai-rec-name">${rec.food_name}</span>
+                            <span class="ai-rec-score">Score: ${rec.score}</span>
+                        </div>
+                        <div class="ai-rec-macros">
+                            <span class="ai-rec-tag cal-badge">🔥 ${rec.energy_kcal} kcal</span>
+                            <span class="ai-rec-tag prot-badge">💪 P: ${rec.protein_g}g</span>
+                            <span class="ai-rec-tag carb-badge">🌾 C: ${rec.carb_g}g</span>
+                            <span class="ai-rec-tag fat-badge">🥑 F: ${rec.fat_g}g</span>
+                            <span class="ai-rec-tag fibre-badge">🌿 Fib: ${rec.fibre_g}g</span>
+                        </div>
+                        <ul class="ai-rec-explanations">
+                            ${(rec.explanations || []).map(exp => `<li>${exp}</li>`).join('')}
+                        </ul>
+                    </div>
+                    <div class="ai-rec-actions">
+                        <button class="btn-fb" data-fid="${rec.food_id}" data-act="accepted" title="Accept Recommendation">👍</button>
+                        <button class="btn-fb" data-fid="${rec.food_id}" data-act="rejected" title="Reject Recommendation">👎</button>
+                        <button class="btn-rec-log" data-fid="${rec.food_id}">＋ Log Item</button>
+                    </div>
+                `;
+                
+                card.querySelectorAll('.btn-fb').forEach(btn => {
+                    btn.addEventListener('click', (e) => this.handleRecommendationFeedback(e));
+                });
+                card.querySelector('.btn-rec-log').addEventListener('click', () => {
+                    this.addToCartDirect({
+                        id: rec.food_id,
+                        food_name: rec.food_name,
+                        energy_kcal: rec.energy_kcal,
+                        protein_g: rec.protein_g,
+                        carb_g: rec.carb_g,
+                        fat_g: rec.fat_g,
+                        fibre_g: rec.fibre_g,
+                        serving_unit: rec.serving_unit
+                    });
+                });
+                
+                grid.appendChild(card);
+            });
+        } catch (err) {
+            console.warn('[NutriTrack AI] Recommendations render warning:', err);
+        }
+    }
+
+    async handleRecommendationFeedback(e) {
+        const btn = e.currentTarget;
+        const foodId = parseInt(btn.dataset.fid);
+        const action = btn.dataset.act;
+        
+        try {
+            btn.style.transform = 'scale(1.3)';
+            btn.style.borderColor = action === 'accepted' ? '#22c55e' : '#ef4444';
+            
+            await API.ml.sendFeedback(foodId, action);
+            this.showToast(`Feedback saved: ${action === 'accepted' ? '👍 Preference Saved' : '👎 Food Removed & Penalized'}`, 'success');
+            
+            // Re-fetch recommendations from ML engine
+            await this.loadAIRecommendations();
+        } catch (err) {
+            this.showToast('Failed to save feedback: ' + err.message, 'error');
+        }
+    }
+
+    addToCartDirect(food) {
+        const existing = this.cart.find(i => i.id == food.id);
+        if (existing) {
+            existing.qty += 1;
+        } else {
+            this.cart.push({ ...food, qty: 1 });
+        }
+        this.updateCartCount();
+        this.showToast(`🛒 ${food.food_name} added to cart!`, 'success');
+        if (!this.foodPanelOpen) {
+            this.toggleFoodPanel();
+        }
+        if (!this.cartPanelOpen) {
+            this.toggleCartPanel();
+        }
+    }
+
+    async loadMealPlan() {
+        const modal = document.getElementById('mealPlanModal');
+        const modalBody = document.getElementById('mealPlanModalBody');
+        modal.style.display = 'flex';
+        modalBody.innerHTML = '<div class="empty-state">⚡ Computing personalized AI meal plan…</div>';
+        
+        try {
+            const data = await API.ml.mealPlan();
+            modalBody.innerHTML = `
+                <div style="background:var(--surface); padding:1rem; border-radius:var(--radius-sm); margin-bottom:1rem; border:1px solid var(--border)">
+                    <div style="font-size:0.75rem; font-weight:700; color:var(--ink-3); margin-bottom:0.4rem; text-transform:uppercase">PLANNED TARGET vs GOALS</div>
+                    <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.85rem; font-weight:700; font-family:var(--mono)">
+                        <span class="cart-badge cal-badge">🔥 ${data.total_calories} / ${data.target_calories} kcal</span>
+                        <span class="cart-badge prot-badge">💪 ${data.total_protein} / ${data.target_protein}g P</span>
+                        <span class="cart-badge carb-badge">🌾 ${data.total_carbs} / ${data.target_carbs}g C</span>
+                        <span class="cart-badge fat-badge">🥑 ${data.total_fats} / ${data.target_fats}g F</span>
+                    </div>
+                </div>
+                ${data.meals.map(m => `
+                    <div class="meal-plan-card">
+                        <div class="meal-plan-type">${m.meal_type}</div>
+                        <div style="font-weight:700; font-size:0.95rem; color:var(--ink); margin-bottom:0.25rem">${m.food_name}</div>
+                        <div style="font-size:0.78rem; color:var(--ink-3); margin-bottom:0.4rem; font-family:var(--mono)">
+                            Servings: ${m.servings} ${m.serving_unit} | ${m.calories} kcal | P: ${m.protein_g}g | C: ${m.carb_g}g | F: ${m.fat_g}g
+                        </div>
+                        <div style="font-size:0.8rem; color:var(--green); font-style:italic">Reason: ${m.reason}</div>
+                    </div>
+                `).join('')}
+            `;
+        } catch (err) {
+            modalBody.innerHTML = '<div class="empty-state" style="color:var(--red)">Failed to load AI meal plan.</div>';
+        }
     }
 
     updateDisplay() {

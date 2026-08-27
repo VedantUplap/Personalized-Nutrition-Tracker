@@ -84,6 +84,14 @@ const API = (() => {
                 a.download = 'nutritrack_food_template.xlsx';
                 a.click();
             }
+        },
+
+        ml: {
+            overview:        ()                      => request('GET',  '/ml/overview'),
+            recommendations: (limit = 6)             => request('GET',  `/ml/recommendations?limit=${limit}`),
+            sendFeedback:    (food_item_id, action)  => request('POST', '/ml/recommendations/feedback', { food_item_id, action }),
+            mealPlan:        (date = '')             => request('GET',  `/ml/meal-plan${date ? '?date=' + date : ''}`),
+            evaluation:      ()                      => request('GET',  '/ml/evaluation')
         }
     };
 })();

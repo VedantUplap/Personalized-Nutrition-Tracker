@@ -16,6 +16,7 @@ app.use('/api/foods',     require('./routes/foods'));
 app.use('/api/logs',      require('./routes/logs'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/import',    require('./routes/import'));
+app.use('/api/ml',        require('./routes/ml'));
 
 app.get('/import', (req, res) => {
     res.sendFile(path.join(__dirname, '../public/import.html'));
