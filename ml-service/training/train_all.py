@@ -1,14 +1,13 @@
 import os
 import json
-from generate_synthetic_data import generate_synthetic_nutrition_dataset
 from train_calorie import train_calorie_model
 from train_risk import train_risk_model
 from train_adherence import train_adherence_model
 from train_recommendation import train_recommendation_model
+from train_weight import train_weight_model
 
 def train_and_evaluate_all():
-    print("🚀 Generating synthetic training dataset...")
-    generate_synthetic_nutrition_dataset()
+    print("🚀 Training all ML models using verified repository datasets...")
     
     print("\n⚡ Training Model 1: Adaptive Calorie Predictor...")
     m1_metrics = train_calorie_model()
@@ -21,12 +20,16 @@ def train_and_evaluate_all():
     
     print("\n⚡ Building Model 4: Personalized Recommendation Matrix...")
     m4_metrics = train_recommendation_model()
+
+    print("\n⚡ Training Model 5: Weight Trajectory Predictor...")
+    m5_metrics = train_weight_model()
     
     all_metrics = {
         'calorie_model': m1_metrics,
         'risk_model': m2_metrics,
         'adherence_model': m3_metrics,
-        'recommendation_model': m4_metrics
+        'recommendation_model': m4_metrics,
+        'weight_model': m5_metrics
     }
     
     os.makedirs('ml-service/saved_models', exist_ok=True)

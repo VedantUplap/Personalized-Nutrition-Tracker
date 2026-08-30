@@ -9,8 +9,6 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
 
-from generate_synthetic_data import generate_synthetic_nutrition_dataset
-
 NUTRIENT_TARGETS = [
     'risk_protein', 'risk_fiber', 'risk_calcium', 'risk_iron',
     'risk_b12', 'risk_vit_d', 'risk_magnesium', 'risk_zinc', 'risk_potassium'
@@ -19,9 +17,8 @@ NUTRIENT_TARGETS = [
 def train_risk_model():
     data_path = 'ml-service/data/synthetic_training_data.csv'
     if not os.path.exists(data_path):
-        df = generate_synthetic_nutrition_dataset()
-    else:
-        df = pd.read_csv(data_path)
+        data_path = 'ml-service/data/magic.csv'
+    df = pd.read_csv(data_path if os.path.exists(data_path) else 'magic.csv')
         
     feature_cols = [
         'age', 'height_cm', 'weight_kg', 'bmi',

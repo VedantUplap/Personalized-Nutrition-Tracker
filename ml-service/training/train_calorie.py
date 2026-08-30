@@ -9,14 +9,11 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from generate_synthetic_data import generate_synthetic_nutrition_dataset
-
 def train_calorie_model():
     data_path = 'ml-service/data/synthetic_training_data.csv'
     if not os.path.exists(data_path):
-        df = generate_synthetic_nutrition_dataset()
-    else:
-        df = pd.read_csv(data_path)
+        data_path = 'ml-service/data/magic.csv'
+    df = pd.read_csv(data_path if os.path.exists(data_path) else 'magic.csv')
         
     feature_cols = [
         'age', 'height_cm', 'weight_kg', 'bmi', 

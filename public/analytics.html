@@ -52,20 +52,229 @@
                 <p class="summary-label">g / day</p>
             </div>
         </div>
-        <div class="charts-grid">
-            <div class="chart-card">
-                <h3>🔥 Daily Calorie Trend</h3>
-                <canvas id="caloriesChart"></canvas>
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <!-- SWIPEABLE DAILY NUTRITION REQUIREMENT TRENDS                  -->
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <div class="trend-card full-width" id="trendCard" style="margin-bottom: 1.5rem;">
+            <div class="trend-top-bar">
+                <div class="trend-title-wrap">
+                    <h3 id="trendCardTitle">🔥 Daily Calorie Trend</h3>
+                </div>
+                <div class="trend-controls-right">
+                    <select id="trendTimeframeSelect" class="trend-timeframe-select" aria-label="Select timeframe">
+                        <option value="daily" selected>📅 Daily (7 Days)</option>
+                        <option value="weekly">📊 Weekly (4 Weeks)</option>
+                        <option value="monthly">🗓️ Monthly (6 Months)</option>
+                    </select>
+                    <div class="trend-legend">
+                        <div class="legend-item">
+                            <span class="legend-pill-indicator" id="legendMetricIndicator"></span>
+                            <span id="legendMetricName">Calories</span>
+                        </div>
+                        <div class="legend-item">
+                            <span class="legend-dash-indicator"></span>
+                            <span>Goal</span>
+                        </div>
+                    </div>
+                    <div class="trend-nav-arrows">
+                        <button class="trend-nav-btn" id="prevTrendBtn" aria-label="Previous metric">‹</button>
+                        <button class="trend-nav-btn" id="nextTrendBtn" aria-label="Next metric">›</button>
+                    </div>
+                </div>
             </div>
-            <div class="chart-card">
-                <h3>🥗 Macronutrient Split</h3>
-                <canvas id="macroChart"></canvas>
+
+            <div class="trend-tabs-bar" id="trendTabsBar">
+                <button class="trend-tab-btn active" data-metric="calories">🔥 Calories</button>
+                <button class="trend-tab-btn" data-metric="protein">💪 Protein</button>
+                <button class="trend-tab-btn" data-metric="carbs">🌾 Carbs</button>
+                <button class="trend-tab-btn" data-metric="fats">🥑 Fats</button>
+                <button class="trend-tab-btn" data-metric="fibre">🌿 Fibre</button>
+            </div>
+
+            <div class="trend-chart-wrapper" id="trendChartWrapper">
+                <canvas id="dailyTrendChart"></canvas>
+            </div>
+
+            <div class="trend-dots-bar" id="trendDotsBar">
+                <span class="trend-dot active" data-index="0"></span>
+                <span class="trend-dot" data-index="1"></span>
+                <span class="trend-dot" data-index="2"></span>
+                <span class="trend-dot" data-index="3"></span>
+                <span class="trend-dot" data-index="4"></span>
+            </div>
+            <p class="trend-swipe-hint">💡 Swipe left / right or use arrows to alternate between metrics</p>
+        </div>
+
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <!-- NUTRITRACK AI — INTELLIGENCE & PREDICTIONS SECTION            -->
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <div class="ai-intelligence-section" style="margin-bottom: 1.5rem;">
+            <div class="ai-header">
+                <div class="ai-title-wrap">
+                    <span class="ai-sparkle-icon">✨</span>
+                    <div>
+                        <h3 class="section-title" style="margin:0">NutriTrack AI Intelligence</h3>
+                        <p class="ai-subtitle">Predictive nutrition analytics, risk detection & adaptive learning</p>
+                    </div>
+                </div>
+                <button class="btn-ai-plan" id="generateMealPlanBtn">⚡ Generate AI Meal Plan</button>
+            </div>
+
+            <div class="ai-grid-main">
+                <!-- PNIS Hero Card -->
+                <div class="pnis-hero-card">
+                    <div class="pnis-top">
+                        <div>
+                            <span class="pnis-kicker">PERSONALIZED SCORE</span>
+                            <h4 class="pnis-title">Nutrition Intelligence (PNIS)</h4>
+                        </div>
+                        <span class="pnis-grade-badge" id="pnisGrade">A+</span>
+                    </div>
+                    <div class="pnis-score-display">
+                        <span class="pnis-score-num" id="pnisScore">84</span>
+                        <span class="pnis-score-max">/ 100</span>
+                    </div>
+                    <p class="pnis-status" id="pnisStatus">Loading AI predictions…</p>
+                    <div class="pnis-subscores">
+                        <div class="subscore-item">
+                            <div class="subscore-label"><span>Calorie Adherence</span><strong id="pnisCalScore">0%</strong></div>
+                            <div class="subscore-track"><div class="subscore-fill cal-subfill" id="pnisCalFill" style="width:0%"></div></div>
+                        </div>
+                        <div class="subscore-item">
+                            <div class="subscore-label"><span>Protein Adequacy</span><strong id="pnisProtScore">0%</strong></div>
+                            <div class="subscore-track"><div class="subscore-fill prot-subfill" id="pnisProtFill" style="width:0%"></div></div>
+                        </div>
+                        <div class="subscore-item">
+                            <div class="subscore-label"><span>Fiber Adequacy</span><strong id="pnisFibScore">0%</strong></div>
+                            <div class="subscore-track"><div class="subscore-fill fib-subfill" id="pnisFibFill" style="width:0%"></div></div>
+                        </div>
+                        <div class="subscore-item">
+                            <div class="subscore-label"><span>Diet Diversity</span><strong id="pnisDivScore">0%</strong></div>
+                            <div class="subscore-track"><div class="subscore-fill div-subfill" id="pnisDivFill" style="width:0%"></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Predictions Cards -->
+                <div class="predictions-column">
+                    <div class="prediction-card">
+                        <div class="prediction-head">
+                            <span class="pred-icon">⚡</span>
+                            <div>
+                                <h5>Adaptive Calorie Target</h5>
+                                <span class="pred-version" id="calModelVersion">calorie_model_v1</span>
+                            </div>
+                        </div>
+                        <div class="pred-metric">
+                            <span class="pred-val" id="adaptiveCalTarget">2,150</span>
+                            <span class="pred-unit">kcal/day</span>
+                            <span class="pred-adj-tag" id="adaptiveCalAdj">+150 kcal adjustment</span>
+                        </div>
+                        <p class="pred-desc" id="adaptiveCalDesc">ML model analyzing intake trend & physiological weight response.</p>
+                    </div>
+
+                    <div class="prediction-card">
+                        <div class="prediction-head">
+                            <span class="pred-icon">🎯</span>
+                            <div>
+                                <h5>Weekly Goal Adherence</h5>
+                                <span class="pred-version" id="adhModelVersion">adherence_model_v1</span>
+                            </div>
+                        </div>
+                        <div class="pred-metric">
+                            <span class="pred-val" id="adherencePct">82%</span>
+                            <span class="badge-risk" id="adherenceRiskBadge">Risk: LOW</span>
+                        </div>
+                        <div class="adherence-factors" id="adherenceFactors">
+                            <div class="factor-pos">✓ Consistent calorie intake</div>
+                            <div class="factor-risk">⚠ Weekend logging gap</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Predicted Nutritional Risks Row -->
+            <div class="risks-wrapper">
+                <h4 class="sub-section-title">🔮 Predicted Nutritional Gaps & Risks</h4>
+                <div class="risks-grid" id="risksGrid">
+                    <div class="risk-card-skeleton">Loading nutritional risk predictions…</div>
+                </div>
+            </div>
+
+            <!-- ───────────────────────────────────────────────────────────── -->
+            <!-- MODULE 1 & MODULE 2: WEIGHT PREDICTION & TIMELINE (magic.csv) -->
+            <!-- ───────────────────────────────────────────────────────────── -->
+            <div class="weight-predict-grid">
+                <!-- Module 1: Future Weight Prediction -->
+                <div class="weight-predict-card">
+                    <div class="prediction-head">
+                        <span class="pred-icon">🔮</span>
+                        <div>
+                            <h5>Future Weight Prediction</h5>
+                            <span class="pred-version" id="forecastModelVersion">Powered by magic.csv ML Energy Model</span>
+                        </div>
+                    </div>
+                    <p class="pred-desc" style="margin-top:0">Select any future date to estimate your body weight trajectory based on longitudinal intake.</p>
+                    <div class="weight-predict-form">
+                        <label class="weight-field">
+                            <span>Select Target Date</span>
+                            <input type="date" id="weightForecastDate">
+                        </label>
+                        <button type="button" class="btn-primary" id="weightForecastBtn">⚡ Predict Weight</button>
+                    </div>
+                    <div class="weight-result" id="weightForecastResult">
+                        <p class="weight-result-placeholder">Select a date above and click "Predict Weight" to view the forecast.</p>
+                    </div>
+                    <div class="weight-chart-container" id="forecastChartWrap" style="display:none; margin-top:1rem; min-height:220px;">
+                        <canvas id="weightForecastChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Module 2: Target Weight Timeline -->
+                <div class="weight-predict-card">
+                    <div class="prediction-head">
+                        <span class="pred-icon">🎯</span>
+                        <div>
+                            <h5>Target Weight Timeline</h5>
+                            <span class="pred-version" id="goalModelVersion">Forward Horizon Trajectory Search</span>
+                        </div>
+                    </div>
+                    <p class="pred-desc" style="margin-top:0">Enter your goal weight to estimate the required timeline on your current trajectory.</p>
+                    <div class="weight-predict-form">
+                        <label class="weight-field">
+                            <span>Target Weight (kg)</span>
+                            <input type="number" id="weightGoalTarget" min="35" max="200" step="0.1" placeholder="e.g. 70.0">
+                        </label>
+                        <button type="button" class="btn-primary" id="weightGoalBtn">⏱️ Calculate Timeline</button>
+                    </div>
+                    <div class="weight-result" id="weightGoalResult">
+                        <p class="weight-result-placeholder">Enter a target weight above and click "Calculate Timeline".</p>
+                    </div>
+                    <div class="weight-chart-container" id="goalChartWrap" style="display:none; margin-top:1rem; min-height:220px;">
+                        <canvas id="weightGoalChart"></canvas>
+                    </div>
+                </div>
             </div>
         </div>
-        <div class="chart-card full-width">
-            <h3>📅 Weekly Nutrition Breakdown</h3>
-            <canvas id="weeklyChart"></canvas>
+
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <!-- ADAPTIVE MEAL PLANNER MODAL                                   -->
+        <!-- ───────────────────────────────────────────────────────────── -->
+        <div class="modal-overlay" id="mealPlanModal" style="display:none;">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <div>
+                        <span class="modal-kicker">ADAPTIVE MEAL PLANNER</span>
+                        <h3 id="mealPlanModalTitle">Today's AI Meal Plan</h3>
+                    </div>
+                    <button class="modal-close" id="closeMealPlanModal">&times;</button>
+                </div>
+                <div class="modal-body" id="mealPlanModalBody">
+                    <div class="empty-state">Loading AI meal plan…</div>
+                </div>
+            </div>
         </div>
+
         <div class="chart-card full-width">
             <h3>💡 Weekly Insights</h3>
             <div id="insightsContent"><p style="color:var(--ink-4);font-size:0.9rem">Loading insights…</p></div>

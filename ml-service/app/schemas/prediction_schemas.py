@@ -121,3 +121,34 @@ class MealPlanResponse(BaseModel):
     target_fibre: int
     meals: List[MealItem]
     is_cold_start: bool
+
+class WeightForecastResponse(BaseModel):
+    current_weight_kg: float
+    target_date: str
+    days_ahead: int
+    predicted_weight_kg: float
+    prediction_interval: Dict[str, float] = Field(default_factory=lambda: {"lower": 0.0, "upper": 0.0})
+    daily_change_kg: float
+    projected_change_kg: float
+    trend: str  # losing, gaining, maintaining
+    confidence: float
+    explanation: str
+    historical_points: Optional[List[Dict[str, Any]]] = []
+    future_trajectory: Optional[List[Dict[str, Any]]] = []
+    is_cold_start: bool
+    model_version: str
+
+class WeightGoalResponse(BaseModel):
+    current_weight_kg: float
+    target_weight_kg: float
+    weight_gap_kg: float
+    estimated_days: Optional[int] = None
+    estimated_date: Optional[str] = None
+    daily_change_kg: float
+    on_track: bool
+    confidence: float
+    explanation: str
+    trajectory: Optional[List[Dict[str, Any]]] = []
+    is_cold_start: bool
+    model_version: str
+

@@ -6,6 +6,7 @@ from app.services.adherence_service import predict_goal_adherence
 from app.services.recommendation_service import get_personalized_recommendations
 from app.services.pnis_service import calculate_pnis_score
 from app.services.meal_planner_service import generate_adaptive_meal_plan
+from app.services.weight_service import predict_weight_on_date, predict_days_to_target
 
 @pytest.fixture
 def sample_profile():
@@ -97,3 +98,25 @@ def test_meal_planner(full_history):
     res = generate_adaptive_meal_plan(full_history)
     assert len(res.meals) == 4
     assert res.total_calories > 0
+
+def test_weight_forecast_future_date(full_history):
+    res = predict_weight_on_date(full_history, "2099-12-31")
+    assert res.days_ahead >= 1
+    assert 35.0 <= res.predicted_weight_kg <= 200.0
+    assert res.trend in ['losing', 'gaining', 'maintaining']
+    assert res.target_date >= "2026-01-01"
+
+def test_weight_goal_already_there(full_history):
+    current = full_history.profile.weight_kg
+    res = predict_days_to_target(full_history, current)
+    assert res.estimated_days == 0
+    assert res.on_track is True
+
+def test_weight_goal_returns_days_or_off_track(full_history):
+    res = predict_days_to_target(full_history, 70.0)
+    assert res.target_weight_kg == 70.0
+    if res.on_track:
+        assert res.estimated_days is not None
+        assert res.estimated_days >= 0
+    else:
+        assert res.estimated_days is None

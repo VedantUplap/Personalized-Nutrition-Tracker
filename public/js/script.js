@@ -21,7 +21,7 @@ class Dashboard {
         this.setupLogout();
         this.setupEventListeners();
         try {
-            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods(), this.loadAIOverview(), this.loadAIRecommendations()]);
+            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods(), this.loadAIRecommendations()]);
             this.updateStreak();
         } catch (err) {
             this.showToast('Error loading data: ' + err.message, 'error');
@@ -195,10 +195,17 @@ class Dashboard {
         });
         document.getElementById('filterToggle').addEventListener('click', () => this.toggleFilterPanel());
         document.getElementById('filterClose').addEventListener('click', () => this.toggleFilterPanel(false));
-        document.getElementById('vegToggle').addEventListener('click', () => {
+        document.getElementById('vegToggle')?.addEventListener('click', () => {
             this.filters.vegOnly = !this.filters.vegOnly;
             this.updateVegToggle();
             this.applyFilters();
+            this.loadAIRecommendations();
+        });
+        document.getElementById('recVegToggle')?.addEventListener('click', () => {
+            this.filters.vegOnly = !this.filters.vegOnly;
+            this.updateVegToggle();
+            this.applyFilters();
+            this.loadAIRecommendations();
         });
         document.getElementById('ntSpecify').addEventListener('change', () => this.updateRangeUI());
         document.getElementById('ntRangeMin').addEventListener('input', () => this.updateRangeUI());
@@ -254,6 +261,7 @@ class Dashboard {
         this.renderFoodList();
         this.checkAlerts();
         this.renderRecommendations();
+        await this.loadAIRecommendations();
     }
 
     async loadFoods() {
@@ -318,9 +326,15 @@ class Dashboard {
 
     updateVegToggle() {
         const btn = document.getElementById('vegToggle');
-        if (!btn) return;
-        btn.classList.toggle('active', !!this.filters.vegOnly);
-        btn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
+        if (btn) {
+            btn.classList.toggle('active', !!this.filters.vegOnly);
+            btn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
+        }
+        const recBtn = document.getElementById('recVegToggle');
+        if (recBtn) {
+            recBtn.classList.toggle('active', !!this.filters.vegOnly);
+            recBtn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
+        }
     }
 
     syncFilterUI() {
@@ -767,60 +781,55 @@ class Dashboard {
     }
 
     async loadAIRecommendations() {
+        const section = document.querySelector('.ai-recommendations-section');
+        const totals = this.todayLog?.totals || {};
+        const g = this.goals || {};
+
+        const calPct  = (g.calories > 0) ? (totals.total_calories || 0) / g.calories : 0;
+        const protPct = (g.protein  > 0) ? (totals.total_protein  || 0) / g.protein  : 0;
+        const carbPct = (g.carbs    > 0) ? (totals.total_carbs    || 0) / g.carbs    : 0;
+        const fatPct  = (g.fats     > 0) ? (totals.total_fats     || 0) / g.fats     : 0;
+        const fibPct  = (g.fibre    > 0) ? (totals.total_fibre    || 0) / g.fibre    : 0;
+
+        let countAbove50 = 0;
+        if (calPct >= 0.50) countAbove50++;
+        if (protPct >= 0.50) countAbove50++;
+        if (carbPct >= 0.50) countAbove50++;
+        if (fatPct >= 0.50) countAbove50++;
+        if (fibPct >= 0.50) countAbove50++;
+
+        // Requirement 2: Hidden at start until at least 2 parameters reach >= 50%
+        if (countAbove50 < 2) {
+            if (section) section.style.display = 'none';
+            return;
+        }
+        if (section) section.style.display = 'block';
+
         try {
-            const data = await API.ml.recommendations(6);
+            const isVegOnly = !!this.filters.vegOnly;
+            const data = await API.ml.recommendations(6, isVegOnly);
             const grid = document.getElementById('aiRecommendationsGrid');
             if (!grid) return;
             grid.innerHTML = '';
             
-            if (!data.recommendations || data.recommendations.length === 0) {
-                grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No recommendations available right now.</div>';
+            let recs = data.recommendations || [];
+            
+            // Hard client-side safety filter — guarantee no non-veg items render when toggle is ON
+            if (isVegOnly) {
+                const NON_VEG_KEYWORDS = ['chicken', 'mutton', 'fish', 'meat', 'prawn', 'keema', 'pork', 'beef', 'shrimp', 'crab', 'duck', 'bacon', 'ham', 'salmon', 'tuna', 'sardine', 'roast chicken', 'lemon chicken'];
+                recs = recs.filter(rec => {
+                    const name = (rec.food_name || '').toLowerCase();
+                    return !NON_VEG_KEYWORDS.some(kw => name.includes(kw));
+                });
+            }
+            
+            if (recs.length === 0) {
+                grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No recommendations match your remaining budget & preferences.</div>';
                 return;
             }
             
-            data.recommendations.forEach(rec => {
-                const card = document.createElement('div');
-                card.className = 'ai-rec-card';
-                card.innerHTML = `
-                    <div>
-                        <div class="ai-rec-header">
-                            <span class="ai-rec-name">${rec.food_name}</span>
-                            <span class="ai-rec-score">Score: ${rec.score}</span>
-                        </div>
-                        <div class="ai-rec-macros">
-                            <span class="ai-rec-tag cal-badge">🔥 ${rec.energy_kcal} kcal</span>
-                            <span class="ai-rec-tag prot-badge">💪 P: ${rec.protein_g}g</span>
-                            <span class="ai-rec-tag carb-badge">🌾 C: ${rec.carb_g}g</span>
-                            <span class="ai-rec-tag fat-badge">🥑 F: ${rec.fat_g}g</span>
-                            <span class="ai-rec-tag fibre-badge">🌿 Fib: ${rec.fibre_g}g</span>
-                        </div>
-                        <ul class="ai-rec-explanations">
-                            ${(rec.explanations || []).map(exp => `<li>${exp}</li>`).join('')}
-                        </ul>
-                    </div>
-                    <div class="ai-rec-actions">
-                        <button class="btn-fb" data-fid="${rec.food_id}" data-act="accepted" title="Accept Recommendation">👍</button>
-                        <button class="btn-fb" data-fid="${rec.food_id}" data-act="rejected" title="Reject Recommendation">👎</button>
-                        <button class="btn-rec-log" data-fid="${rec.food_id}">＋ Log Item</button>
-                    </div>
-                `;
-                
-                card.querySelectorAll('.btn-fb').forEach(btn => {
-                    btn.addEventListener('click', (e) => this.handleRecommendationFeedback(e));
-                });
-                card.querySelector('.btn-rec-log').addEventListener('click', () => {
-                    this.addToCartDirect({
-                        id: rec.food_id,
-                        food_name: rec.food_name,
-                        energy_kcal: rec.energy_kcal,
-                        protein_g: rec.protein_g,
-                        carb_g: rec.carb_g,
-                        fat_g: rec.fat_g,
-                        fibre_g: rec.fibre_g,
-                        serving_unit: rec.serving_unit
-                    });
-                });
-                
+            recs.forEach(rec => {
+                const card = this.buildRecCard(rec);
                 grid.appendChild(card);
             });
         } catch (err) {
@@ -828,21 +837,136 @@ class Dashboard {
         }
     }
 
+    // Build a single recommendation card element
+    buildRecCard(rec) {
+        const card = document.createElement('div');
+        card.className = 'ai-rec-card';
+        card.dataset.foodId = rec.food_id;
+        card.innerHTML = `
+            <div>
+                <div class="ai-rec-header">
+                    <span class="ai-rec-name">${rec.food_name}</span>
+                    <span class="ai-rec-score">Score: ${rec.score}</span>
+                </div>
+                <div class="ai-rec-macros">
+                    <span class="ai-rec-tag cal-badge">🔥 ${rec.energy_kcal} kcal</span>
+                    <span class="ai-rec-tag prot-badge">💪 P: ${rec.protein_g}g</span>
+                    <span class="ai-rec-tag carb-badge">🌾 C: ${rec.carb_g}g</span>
+                    <span class="ai-rec-tag fat-badge">🥑 F: ${rec.fat_g}g</span>
+                    <span class="ai-rec-tag fibre-badge">🌿 Fib: ${rec.fibre_g}g</span>
+                </div>
+                <ul class="ai-rec-explanations">
+                    ${(rec.explanations || []).map(exp => `<li>${exp}</li>`).join('')}
+                </ul>
+            </div>
+            <div class="ai-rec-actions">
+                <button class="btn-fb" data-fid="${rec.food_id}" data-act="accepted" title="Accept Recommendation">👍</button>
+                <button class="btn-fb" data-fid="${rec.food_id}" data-act="rejected" title="Reject Recommendation">👎</button>
+                <button class="btn-rec-log" data-fid="${rec.food_id}">＋ Log Item</button>
+            </div>
+        `;
+        card.querySelectorAll('.btn-fb').forEach(btn => {
+            btn.addEventListener('click', (e) => this.handleRecommendationFeedback(e));
+        });
+        card.querySelector('.btn-rec-log').addEventListener('click', () => {
+            this.addToCartDirect({
+                id: rec.food_id,
+                food_name: rec.food_name,
+                energy_kcal: rec.energy_kcal,
+                protein_g: rec.protein_g,
+                carb_g: rec.carb_g,
+                fat_g: rec.fat_g,
+                fibre_g: rec.fibre_g,
+                serving_unit: rec.serving_unit
+            });
+        });
+        return card;
+    }
+
     async handleRecommendationFeedback(e) {
         const btn = e.currentTarget;
         const foodId = parseInt(btn.dataset.fid);
         const action = btn.dataset.act;
+        const card = btn.closest('.ai-rec-card');
         
         try {
-            btn.style.transform = 'scale(1.3)';
-            btn.style.borderColor = action === 'accepted' ? '#22c55e' : '#ef4444';
-            
-            await API.ml.sendFeedback(foodId, action);
-            this.showToast(`Feedback saved: ${action === 'accepted' ? '👍 Preference Saved' : '👎 Food Removed & Penalized'}`, 'success');
-            
-            // Re-fetch recommendations from ML engine
-            await this.loadAIRecommendations();
+            if (action === 'rejected' && card) {
+                // Collect IDs currently visible so we can find a truly NEW replacement
+                const currentIds = new Set(
+                    Array.from(document.querySelectorAll('.ai-rec-card[data-food-id]'))
+                        .map(c => parseInt(c.dataset.foodId))
+                );
+
+                // 1. Animate the rejected card out
+                card.style.transition = 'all 0.3s ease';
+                card.style.opacity = '0';
+                card.style.transform = 'scale(0.85) translateX(-20px)';
+
+                // 2. Save rejection to backend (fire & forget the wait)
+                API.ml.sendFeedback(foodId, action).catch(() => {});
+
+                // 3. Show shimmer placeholder while fetching replacement
+                await new Promise(r => setTimeout(r, 320));
+                card.style.transition = 'none';
+                card.style.opacity = '1';
+                card.style.transform = 'none';
+                card.innerHTML = `
+                    <div class="rec-shimmer" style="width:100%; height:130px; border-radius:var(--radius);
+                        background:linear-gradient(90deg, var(--surface) 25%, var(--border) 50%, var(--surface) 75%);
+                        background-size:200% 100%; animation:shimmerSlide 1s infinite;"></div>
+                `;
+
+                // 4. Fetch a fresh pool of recommendations (ask for 10 to have room for a new one)
+                const isVegOnly = !!this.filters.vegOnly;
+                const data = await API.ml.recommendations(10, isVegOnly);
+                let recs = data.recommendations || [];
+
+                // Apply veg filter
+                if (isVegOnly) {
+                    const NON_VEG_KW = ['chicken','mutton','fish','meat','prawn','keema','pork','beef','shrimp','crab','duck','bacon','ham','salmon','tuna'];
+                    recs = recs.filter(r => !NON_VEG_KW.some(kw => (r.food_name||'').toLowerCase().includes(kw)));
+                }
+
+                // Find the first item NOT already visible and NOT the rejected one
+                const replacement = recs.find(r => r.food_id !== foodId && !currentIds.has(r.food_id));
+
+                if (replacement) {
+                    const newCard = this.buildRecCard(replacement);
+                    newCard.style.opacity = '0';
+                    newCard.style.transform = 'scale(0.85) translateX(20px)';
+                    card.parentNode.replaceChild(newCard, card);
+                    // Animate the new card in
+                    requestAnimationFrame(() => {
+                        newCard.style.transition = 'all 0.35s ease';
+                        newCard.style.opacity = '1';
+                        newCard.style.transform = 'none';
+                    });
+                    this.showToast('👎 Replaced with a fresh recommendation!', 'success');
+                } else {
+                    // No replacement available — just remove the card
+                    card.style.transition = 'all 0.25s ease';
+                    card.style.opacity = '0';
+                    await new Promise(r => setTimeout(r, 260));
+                    card.remove();
+                    this.showToast('👎 Removed from recommendations', 'info');
+                }
+
+            } else {
+                // Accepted — pulse the thumbs up button
+                btn.style.transform = 'scale(1.4)';
+                btn.style.borderColor = '#22c55e';
+                await API.ml.sendFeedback(foodId, action);
+                this.showToast('👍 Preference saved!', 'success');
+                setTimeout(() => {
+                    btn.style.transform = '';
+                    btn.style.borderColor = '';
+                }, 700);
+            }
         } catch (err) {
+            if (card) {
+                card.style.opacity = '1';
+                card.style.transform = 'none';
+            }
             this.showToast('Failed to save feedback: ' + err.message, 'error');
         }
     }

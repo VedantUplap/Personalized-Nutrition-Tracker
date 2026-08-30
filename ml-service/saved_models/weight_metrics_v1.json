@@ -1,0 +1,47 @@
+{
+  "model_name": "Ridge Regression",
+  "model_version": "weight_magic_v1",
+  "dataset_source": "magic.csv",
+  "dataset_rows": 5000,
+  "unique_patients": 5000,
+  "target_variable": "Recommended_Calories",
+  "mae": 100.1711,
+  "rmse": 115.6791,
+  "r2": 0.9704,
+  "all_models_compared": {
+    "Ridge Regression": {
+      "mae": 100.1711,
+      "rmse": 115.6791,
+      "r2": 0.9704
+    },
+    "Random Forest": {
+      "mae": 102.5759,
+      "rmse": 120.2078,
+      "r2": 0.9681
+    },
+    "Gradient Boosting": {
+      "mae": 103.1725,
+      "rmse": 120.2384,
+      "r2": 0.968
+    }
+  },
+  "feature_importance_or_coefs": {
+    "Age": 3.2215,
+    "Height_cm": 7.0237,
+    "Weight_kg": -10.1025,
+    "BMI": 13.4734,
+    "Caloric_Intake": 660.6408,
+    "Protein_Intake": 2.6965,
+    "Carbohydrate_Intake": 1.0165,
+    "Fat_Intake": 0.2354,
+    "Gender_Male": -0.7076,
+    "Gender_Other": -0.6971,
+    "Activity_Label_Lightly active": 2.5373,
+    "Activity_Label_Moderately active": 2.0004,
+    "Activity_Label_Sedentary": 4.5945,
+    "Activity_Label_Very active": 0.4852,
+    "Recommended_Meal_Plan_High-Protein Diet": -5.3469,
+    "Recommended_Meal_Plan_Low-Carb Diet": -2.5986,
+    "Recommended_Meal_Plan_Low-Fat Diet": 0.4084
+  }
+}

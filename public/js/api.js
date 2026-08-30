@@ -87,11 +87,13 @@ const API = (() => {
         },
 
         ml: {
-            overview:        ()                      => request('GET',  '/ml/overview'),
-            recommendations: (limit = 6)             => request('GET',  `/ml/recommendations?limit=${limit}`),
-            sendFeedback:    (food_item_id, action)  => request('POST', '/ml/recommendations/feedback', { food_item_id, action }),
+            overview:        ()                                => request('GET',  '/ml/overview'),
+            recommendations: (limit = 6, vegOnly = false)      => request('GET',  `/ml/recommendations?limit=${limit}&veg_only=${vegOnly ? 1 : 0}`),
+            sendFeedback:    (food_item_id, action)            => request('POST', '/ml/recommendations/feedback', { food_item_id, action }),
             mealPlan:        (date = '')             => request('GET',  `/ml/meal-plan${date ? '?date=' + date : ''}`),
-            evaluation:      ()                      => request('GET',  '/ml/evaluation')
+            evaluation:      ()                      => request('GET',  '/ml/evaluation'),
+            weightForecast:  (targetDate)            => request('GET',  `/ml/weight-forecast?target_date=${encodeURIComponent(targetDate)}`),
+            weightGoal:      (targetWeight)          => request('GET',  `/ml/weight-goal?target_weight=${encodeURIComponent(targetWeight)}`)
         }
     };
 })();

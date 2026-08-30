@@ -3,7 +3,28 @@ import joblib
 import numpy as np
 from app.schemas.prediction_schemas import UserHistoryInput, MealPlanResponse, MealItem
 
-MODEL_PATH = 'ml-service/saved_models/recommendation_model_v1.joblib'
+def _find_model_path(filename):
+    candidates = [
+        os.path.join('ml-service', 'saved_models', filename),
+        os.path.join('saved_models', filename),
+        os.path.join(os.path.dirname(__file__), '..', '..', 'saved_models', filename)
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return candidates[0]
+
+_model_payload = None
+
+def get_model():
+    global _model_payload
+    path = _find_model_path('recommendation_model_v1.joblib')
+    if _model_payload is None and os.path.exists(path):
+        try:
+            _model_payload = joblib.load(path)
+        except Exception as e:
+            print(f"Warning: Could not load recommendation model for meal planning: {e}")
+    return _model_payload
 
 DEFAULT_MEAL_TEMPLATES = [
     {
@@ -73,12 +94,9 @@ def generate_adaptive_meal_plan(history: UserHistoryInput, target_date: str = ""
     
     # Load candidate foods if available
     foods = []
-    if os.path.exists(MODEL_PATH):
-        try:
-            payload = joblib.load(MODEL_PATH)
-            foods = payload.get('foods_data', [])
-        except Exception:
-            pass
+    payload = get_model()
+    if payload:
+        foods = payload.get('foods_data', [])
             
     meals = []
     

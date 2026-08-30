@@ -111,6 +111,23 @@ async function runBackendTests() {
         assert(planData.meals.length === 4, "Meal plan meals count mismatch");
         console.log("  ✅ Test 8: ML Meal Plan Endpoint passed");
 
+        // 9. Weight forecast (date → estimated kg)
+        const future = new Date();
+        future.setDate(future.getDate() + 21);
+        const futureIso = future.toISOString().slice(0, 10);
+        const wfRes = await fetch(`${BASE_URL}/ml/weight-forecast?target_date=${futureIso}`, { headers: authHeaders });
+        const wfData = await wfRes.json();
+        assert.strictEqual(wfRes.status, 200);
+        assert(typeof wfData.predicted_weight_kg === 'number', "predicted_weight_kg missing");
+        console.log("  ✅ Test 9: Weight forecast endpoint passed");
+
+        // 10. Weight goal (target kg → days)
+        const wgRes = await fetch(`${BASE_URL}/ml/weight-goal?target_weight=60`, { headers: authHeaders });
+        const wgData = await wgRes.json();
+        assert.strictEqual(wgRes.status, 200);
+        assert(typeof wgData.on_track === 'boolean', "on_track missing");
+        console.log("  ✅ Test 10: Weight goal endpoint passed");
+
         console.log("\n🎉 All Express & ML Integration Tests Passed Successfully!");
     } catch (err) {
         console.error("❌ Test Failed:", err);

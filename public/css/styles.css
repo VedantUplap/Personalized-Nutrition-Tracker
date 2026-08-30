@@ -319,6 +319,7 @@ html.nt-dark .food-card .food-emoji { background: linear-gradient(135deg, rgba(1
     animation: cardUp 0.32s var(--ease);
 }
 @keyframes cardUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
+@keyframes shimmerSlide { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 .auth-logo { text-align: center; margin-bottom: 2rem; }
 .logo-icon-lg { font-size: 2.8rem; display: block; margin-bottom: 0.6rem; line-height: 1; }
 .auth-logo h1 { font-weight: 800; font-size: 1.6rem; letter-spacing: -0.03em; color: var(--ink); }
@@ -1391,6 +1392,42 @@ html.nt-dark .ai-rec-score { background: #0d2a1d; color: #4ade80; border-color: 
     background: var(--green-light);
 }
 
+.btn-toggle-rec-veg {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: var(--card);
+    border: 1.5px solid var(--border-2);
+    color: var(--ink);
+    padding: 0.45rem 0.95rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all var(--t);
+    box-shadow: var(--shadow-xs);
+}
+.btn-toggle-rec-veg:hover {
+    border-color: #16a34a;
+    background: var(--surface);
+}
+.btn-toggle-rec-veg.active {
+    background: #16a34a;
+    border-color: #16a34a;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(22, 163, 74, 0.3);
+}
+.rec-veg-indicator {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+    transition: all var(--t);
+}
+.btn-toggle-rec-veg.active .rec-veg-indicator {
+    background: #ffffff;
+}
+
 /* Modal styling */
 .modal-overlay {
     position: fixed;
@@ -1447,8 +1484,281 @@ html.nt-dark .ai-rec-score { background: #0d2a1d; color: #4ade80; border-color: 
     margin-bottom: 0.3rem;
 }
 
+.weight-predict-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+    margin-top: 1.75rem;
+}
+.weight-predict-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 1.15rem 1.25rem;
+}
+.weight-predict-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.7rem;
+    flex-wrap: wrap;
+    margin-top: 0.85rem;
+}
+.weight-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1;
+    min-width: 160px;
+}
+.weight-field span {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+}
+.weight-field input {
+    height: 40px;
+    border: 1.5px solid var(--border-2);
+    border-radius: var(--radius-sm);
+    padding: 0 0.75rem;
+    font-family: var(--font);
+    font-size: 0.9rem;
+    background: var(--card);
+    color: var(--ink);
+}
+.weight-predict-form .btn-primary {
+    height: 40px;
+    padding: 0 1rem;
+    white-space: nowrap;
+}
+.weight-result {
+    margin-top: 0.95rem;
+    padding-top: 0.85rem;
+    border-top: 1px dashed var(--border);
+}
+.weight-result-placeholder {
+    font-size: 0.82rem;
+    color: var(--ink-4);
+    margin: 0;
+}
+.weight-result-metric {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+.weight-result-note {
+    font-size: 0.8rem;
+    color: var(--ink-3);
+    margin: 0.45rem 0 0;
+    line-height: 1.45;
+}
+.weight-offtrack {
+    color: #b45309;
+    font-weight: 600;
+}
+
 @media (max-width: 900px) {
     .ai-grid-main { grid-template-columns: 1fr; }
     .risks-grid { grid-template-columns: 1fr; }
+    .weight-predict-grid { grid-template-columns: 1fr; }
 }
+
+/* ───────────────────────────────────────────────────────────────── */
+/* SWIPEABLE DAILY NUTRITION TRENDS COMPONENT                         */
+/* ───────────────────────────────────────────────────────────────── */
+.trend-card {
+    background: var(--card);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    padding: 1.5rem;
+    position: relative;
+    user-select: none;
+    touch-action: pan-y;
+}
+.trend-top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.1rem;
+}
+.trend-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.trend-title-wrap h3 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+}
+.trend-controls-right {
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
+    flex-wrap: wrap;
+}
+.trend-timeframe-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") no-repeat right 0.75rem center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.42rem 2rem 0.42rem 0.85rem;
+    cursor: pointer;
+    transition: all var(--t);
+}
+.trend-timeframe-select:hover {
+    border-color: var(--ink-4);
+    background-color: var(--card);
+}
+.trend-timeframe-select:focus {
+    outline: none;
+    border-color: #22c55e;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+}
+.trend-legend {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink-2);
+}
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.legend-pill-indicator {
+    width: 16px;
+    height: 6px;
+    border-radius: 99px;
+    background: #22c55e;
+    transition: background 0.3s ease;
+}
+.legend-dash-indicator {
+    width: 18px;
+    height: 0;
+    border-top: 2px dashed #f43f5e;
+}
+.trend-nav-arrows {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.trend-nav-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    cursor: pointer;
+    transition: all var(--t);
+    padding: 0;
+}
+.trend-nav-btn:hover {
+    background: var(--card);
+    border-color: var(--ink-3);
+    color: var(--ink);
+    transform: scale(1.05);
+}
+.trend-nav-btn:active {
+    transform: scale(0.95);
+}
+.trend-tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1.2rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: none;
+}
+.trend-tabs-bar::-webkit-scrollbar {
+    display: none;
+}
+.trend-tab-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.95rem;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-3);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--t);
+    white-space: nowrap;
+}
+.trend-tab-btn:hover {
+    background: var(--card);
+    color: var(--ink);
+    border-color: var(--ink-4);
+}
+.trend-tab-btn.active {
+    background: var(--ink);
+    color: var(--card);
+    border-color: var(--ink);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+html.nt-dark .trend-tab-btn.active {
+    background: #ffffff;
+    color: #0f172a;
+    border-color: #ffffff;
+}
+.trend-chart-wrapper {
+    position: relative;
+    min-height: 280px;
+    max-height: 360px;
+    cursor: grab;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.trend-chart-wrapper:active {
+    cursor: grabbing;
+}
+.trend-dots-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    margin-top: 1rem;
+}
+.trend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+.trend-dot.active {
+    width: 24px;
+    border-radius: 99px;
+    background: #22c55e;
+}
+.trend-swipe-hint {
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--ink-4);
+    margin-top: 0.35rem;
+}
+
 

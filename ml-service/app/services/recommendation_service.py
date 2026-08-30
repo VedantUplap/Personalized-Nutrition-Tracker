@@ -1,51 +1,87 @@
 import os
+from datetime import date
 import joblib
 import pandas as pd
 import numpy as np
 from app.schemas.prediction_schemas import UserHistoryInput, RecommendationResponse, RecommendationItem
 
-MODEL_PATH = 'ml-service/saved_models/recommendation_model_v1.joblib'
+def _find_model_path(filename):
+    candidates = [
+        os.path.join('ml-service', 'saved_models', filename),
+        os.path.join('saved_models', filename),
+        os.path.join(os.path.dirname(__file__), '..', '..', 'saved_models', filename)
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return candidates[0]
+
 _model_payload = None
 
 def get_model():
     global _model_payload
-    if _model_payload is None and os.path.exists(MODEL_PATH):
+    path = _find_model_path('recommendation_model_v1.joblib')
+    if _model_payload is None and os.path.exists(path):
         try:
-            _model_payload = joblib.load(MODEL_PATH)
+            _model_payload = joblib.load(path)
         except Exception as e:
             print(f"Warning: Could not load recommendation model: {e}")
     return _model_payload
 
-def get_personalized_recommendations(history: UserHistoryInput, limit: int = 6) -> RecommendationResponse:
+def get_category(food_name: str, diet_type: str) -> str:
+    n = str(food_name).lower()
+    if any(k in n for k in ['chicken', 'mutton', 'fish', 'meat', 'keema', 'prawn', 'pork']):
+        return 'poultry_meat'
+    if any(k in n for k in ['egg', 'omelet', 'anda']):
+        return 'egg'
+    if any(k in n for k in ['dal', 'lentil', 'moong', 'chana', 'rajma', 'pulse', 'sambhar', 'chhole']):
+        return 'dal_pulse'
+    if any(k in n for k in ['soup', 'consomme', 'broth', 'shorba']):
+        return 'soup_broth'
+    if any(k in n for k in ['chutney', 'achaar', 'pickle', 'sauce', 'dip']):
+        return 'chutney_condiment'
+    if any(k in n for k in ['salad', 'fruit', 'raita', 'cucumber', 'sprout', 'apple', 'pear', 'papaya']):
+        return 'salad_fruit'
+    if any(k in n for k in ['cheela', 'chilla', 'dosa', 'dhokla', 'idli', 'roti', 'paratha', 'dalia', 'oats', 'khichdi', 'poha', 'upma']):
+        return 'grain_staple'
+    if any(k in n for k in ['paneer', 'curd', 'dahi', 'lassi', 'chaas', 'milk', 'cheese']):
+        return 'dairy'
+    return 'vegetable_other'
+
+def get_personalized_recommendations(history: UserHistoryInput, limit: int = 6, veg_only: bool = False) -> RecommendationResponse:
     profile = history.profile
-    summaries = history.daily_summaries
+    summaries = history.daily_summaries or []
     feedback_list = history.feedback_history or []
     
-    payload = get_model()
+    target_cal = float(profile.recommended_calories or 2000)
+    target_prot = float(profile.recommended_protein or 150)
+    target_carb = float(profile.recommended_carbs or 250)
+    target_fat = float(profile.recommended_fats or 65)
+    target_fib = 25.0
     
-    # Calculate user state & nutritional gaps
-    target_cal = profile.recommended_calories or 2000
-    target_prot = profile.recommended_protein or 150
-    target_carb = profile.recommended_carbs or 250
-    target_fat = profile.recommended_fats or 65
-    
-    active_summaries = [s for s in summaries if s.total_calories > 0]
-    is_cold_start = len(active_summaries) < 3
+    active_summaries = [s for s in summaries if (s.total_calories or 0) > 0]
+    is_cold_start = len(active_summaries) < 1
     
     if active_summaries:
-        recent_s = active_summaries[-1]
-        rem_cal = max(200.0, target_cal - recent_s.total_calories)
-        avg_prot = float(np.mean([s.total_protein for s in active_summaries]))
-        avg_fib = float(np.mean([s.total_fibre or 0 for s in active_summaries]))
+        today_s = active_summaries[-1]
+        consumed_cal = float(today_s.total_calories or 0)
+        consumed_prot = float(today_s.total_protein or 0)
+        consumed_carb = float(today_s.total_carbs or 0)
+        consumed_fat = float(today_s.total_fats or 0)
+        consumed_fib = float(today_s.total_fibre or 0)
     else:
-        rem_cal = target_cal / 3.0  # approximate single meal budget
-        avg_prot = target_prot * 0.5
-        avg_fib = 12.0
+        consumed_cal = 0.0
+        consumed_prot = 0.0
+        consumed_carb = 0.0
+        consumed_fat = 0.0
+        consumed_fib = 0.0
         
-    prot_gap = avg_prot < target_prot * 0.8
-    fib_gap = avg_fib < 20.0
+    rem_cal = target_cal - consumed_cal
+    rem_prot = target_prot - consumed_prot
+    rem_carb = target_carb - consumed_carb
+    rem_fat = target_fat - consumed_fat
+    rem_fib = target_fib - consumed_fib
     
-    # User feedback maps for penalty/boost
     rejected_ids = set()
     accepted_ids = set()
     consumed_ids = set()
@@ -65,75 +101,139 @@ def get_personalized_recommendations(history: UserHistoryInput, limit: int = 6) 
             except Exception:
                 pass
             
-    if payload is not None:
+    payload = get_model()
+    
+    if payload is not None and 'foods_data' in payload:
         foods = payload['foods_data']
         scored_foods = []
         
+        # Determine strict calorie threshold
+        if rem_cal <= 0:
+            cal_ceiling = 35.0  # Minimal calorie hydrating snack
+        elif rem_cal < 100:
+            cal_ceiling = rem_cal + 5.0
+        elif rem_cal < 300:
+            cal_ceiling = rem_cal * 1.05
+        else:
+            cal_ceiling = min(rem_cal, 650.0)
+            
         for idx, food in enumerate(foods):
             fid = int(food.get('id', idx + 1))
             
-            # Filter out rejected foods completely so they are never recommended again
             if fid in rejected_ids:
                 continue
                 
-            f_cal = food['energy_kcal']
-            f_prot = food['protein_g']
-            f_carb = food['carb_g']
-            f_fat = food['fat_g']
-            f_fib = food['fibre_g']
+            diet = str(food.get('diet_type', '')).lower()
+            if veg_only and diet != 'veg':
+                continue
+                
+            f_cal = float(food['energy_kcal'])
+            f_prot = float(food['protein_g'])
+            f_carb = float(food['carb_g'])
+            f_fat = float(food['fat_g'])
+            f_fib = float(food['fibre_g'])
             
-            # Base suitability score
-            score = 50.0
+            # HARD CONSTRAINT: Must fit within remaining calorie budget
+            if f_cal > cal_ceiling:
+                continue
+                
+            score = 60.0
             explanations = []
             
-            # 1. Calorie Budget fit
-            if f_cal <= rem_cal:
-                score += 20.0
-                explanations.append("Fits today's remaining calorie budget.")
-            elif f_cal <= rem_cal * 1.3:
-                score += 5.0
-            else:
-                score -= 15.0
-                
-            # 2. Nutritional Gap Addressing
-            if prot_gap and f_prot >= 8.0:
+            # Calorie Fit
+            if rem_cal > 0 and f_cal <= rem_cal:
                 score += 25.0
-                explanations.append("High protein to address your recent intake gap.")
-            elif f_prot >= 12.0:
-                score += 15.0
-                explanations.append("Excellent protein source.")
+                explanations.append(f"Fits within remaining {rem_cal:.0f} kcal budget ({f_cal:.1f} kcal).")
+            elif rem_cal <= 0 and f_cal <= 25.0:
+                score += 30.0
+                explanations.append("Minimal calorie snack to stay within your daily goal.")
+            else:
+                score -= (f_cal - rem_cal) * 3.0
                 
-            if fib_gap and f_fib >= 3.0:
-                score += 20.0
-                explanations.append("High fiber content to meet your daily goal.")
-            elif f_fib >= 4.0:
+            # FIBRE REWARD
+            if rem_fib > 0 and f_fib >= 1.5:
+                fib_boost = min(35.0, f_fib * 6.0)
+                score += fib_boost
+                explanations.append(f"Provides {f_fib:.1f}g fiber to bridge your remaining fiber goal.")
+            elif f_fib >= 3.0:
+                score += 15.0
+                
+            # FAT CONSTRAINT & PENALTY
+            if rem_fat <= 0:
+                if f_fat <= 1.0:
+                    score += 25.0
+                    explanations.append("Ultra-low fat (<1g) to prevent exceeding your daily fat limit.")
+                elif f_fat > 2.5:
+                    score -= (f_fat - 2.5) * 8.0
+            elif rem_fat > 10.0 and f_fat <= rem_fat:
                 score += 10.0
                 
-            # 3. Macro Balance Ratio
-            macro_tot = f_prot * 4 + f_carb * 4 + f_fat * 9
-            if macro_tot > 0:
-                prot_ratio = (f_prot * 4) / macro_tot
-                if prot_ratio >= 0.25:
+            # PROTEIN REWARD OR PENALTY
+            if rem_prot <= 0:
+                if f_prot > 4.0:
+                    score -= (f_prot - 4.0) * 5.0
+                else:
                     score += 10.0
+            elif rem_prot > 15.0:
+                if f_prot >= 8.0:
+                    score += min(30.0, f_prot * 2.2)
+                    explanations.append(f"Rich in protein ({f_prot:.1f}g) to meet your daily target.")
+                elif f_prot >= 4.0:
+                    score += 12.0
                     
-            # 4. User Interaction Feedback Weighting (Adaptive Learning Loop)
-            if fid in rejected_ids:
-                score -= 100.0  # Strongly penalize previously rejected items
-            if fid in accepted_ids:
-                score += 35.0   # Boost accepted items
-                explanations.append("Previously saved in your favorites.")
-            if fid in consumed_ids:
-                score += 20.0   # Boost consumed items
-                explanations.append("Matches your historical consumption pattern.")
+            # CARBS REWARD
+            if rem_carb > 25.0 and f_carb >= 5.0 and f_fat <= 2.0:
+                score += min(20.0, f_carb * 1.2)
                 
-            scored_foods.append((score, food, explanations[:3], fid))
+            # FEEDBACK BOOST
+            if fid in accepted_ids:
+                score += 35.0
+                explanations.append("Saved in your favorites.")
+            if fid in consumed_ids:
+                score += 20.0
+                
+            cat = get_category(food['food_name'], diet)
+            scored_foods.append((score, food, explanations[:3], fid, cat))
             
         scored_foods.sort(key=lambda x: x[0], reverse=True)
         
+        # Category diversity caps to prevent mono-dish dominance (e.g. 4 chicken dishes)
+        max_per_cat = {
+            'poultry_meat': 1,
+            'egg': 1,
+            'chutney_condiment': 1,
+            'dal_pulse': 2,
+            'grain_staple': 2,
+            'dairy': 2,
+            'soup_broth': 2,
+            'salad_fruit': 2,
+            'vegetable_other': 2
+        }
+        
+        cat_counts = {}
+        diverse_selected = []
+        for s in scored_foods:
+            cat = s[4]
+            lim = max_per_cat.get(cat, 2)
+            if cat_counts.get(cat, 0) >= lim:
+                continue
+            diverse_selected.append(s)
+            cat_counts[cat] = cat_counts.get(cat, 0) + 1
+            if len(diverse_selected) == limit:
+                break
+                
+        # Fill remaining slots if needed
+        if len(diverse_selected) < limit:
+            for s in scored_foods:
+                if s not in diverse_selected:
+                    diverse_selected.append(s)
+                if len(diverse_selected) == limit:
+                    break
+                    
         items = []
-        for score, f, exp, fid in scored_foods[:limit]:
+        for score, f, exp, fid, cat in diverse_selected[:limit]:
             if not exp:
-                exp = ["Nutritious Indian food option aligned with your dietary goals."]
+                exp = ["Nutritious Indian food option aligned with your remaining daily budget."]
             items.append(RecommendationItem(
                 food_id=fid,
                 food_code=f.get('food_code', ''),
@@ -151,32 +251,39 @@ def get_personalized_recommendations(history: UserHistoryInput, limit: int = 6) 
         return RecommendationResponse(
             recommendations=items,
             is_cold_start=is_cold_start,
-            model_version=payload['model_version']
+            model_version=payload.get('model_version', 'recommendation_model_v1')
         )
     else:
-        # Fallback list if recommendation binary not loaded
-        fallback_items = [
+        # Fallback list
+        all_fallbacks = [
             RecommendationItem(
-                food_id=101, food_code="FD0101", food_name="Moong Dal Chilla",
-                energy_kcal=180.0, protein_g=12.0, carb_g=24.0, fat_g=4.0, fibre_g=5.0,
-                serving_unit="piece", score=88.5,
-                explanations=["High protein Indian staple.", "Fits remaining calorie budget."]
+                food_id=142, food_code="FD0142", food_name="Gooseberry / Amla salad",
+                energy_kcal=43.0, protein_g=1.4, carb_g=8.8, fat_g=0.6, fibre_g=4.6,
+                serving_unit="serving", score=92.0,
+                explanations=["Fits within remaining calorie budget.", "Rich in dietary fiber."]
             ),
             RecommendationItem(
-                food_id=102, food_code="FD0102", food_name="Paneer Bhurji",
-                energy_kcal=240.0, protein_g=16.0, carb_g=6.0, fat_g=17.0, fibre_g=1.5,
-                serving_unit="bowl", score=85.0,
-                explanations=["Rich protein content.", "Low carb profile."]
+                food_id=454, food_code="FD0454", food_name="Mixed vegetable clear soup",
+                energy_kcal=52.0, protein_g=1.8, carb_g=9.5, fat_g=0.4, fibre_g=2.8,
+                serving_unit="bowl", score=89.5,
+                explanations=["Ultra-low calorie and fat.", "Rich in vitamins and minerals."]
             ),
             RecommendationItem(
-                food_id=103, food_code="FD0103", food_name="Sprouts Chaat",
-                energy_kcal=150.0, protein_g=9.0, carb_g=22.0, fat_g=2.0, fibre_g=6.5,
-                serving_unit="bowl", score=82.0,
-                explanations=["High dietary fiber.", "Low fat snack option."]
+                food_id=884, food_code="FD0884", food_name="Moong bean dosa (Pesarattu)",
+                energy_kcal=285.96, protein_g=12.32, carb_g=31.91, fat_g=11.67, fibre_g=6.04,
+                serving_unit="serving", score=88.0,
+                explanations=["High protein Indian staple.", "High dietary fiber."]
+            ),
+            RecommendationItem(
+                food_id=28, food_code="FD0028", food_name="Besan chilla with vegetables",
+                energy_kcal=165.0, protein_g=8.5, carb_g=22.0, fat_g=4.5, fibre_g=4.5,
+                serving_unit="serving", score=85.0,
+                explanations=["Rich in plant protein and fiber.", "Moderate calories."]
             )
         ]
+        filtered = [item for item in all_fallbacks if item.food_id not in rejected_ids]
         return RecommendationResponse(
-            recommendations=fallback_items,
+            recommendations=filtered[:limit],
             is_cold_start=True,
             model_version="recommendation_fallback_v1"
         )

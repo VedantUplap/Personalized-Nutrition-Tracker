@@ -4,14 +4,26 @@ import pandas as pd
 import numpy as np
 from app.schemas.prediction_schemas import UserHistoryInput, AdherenceResponse
 
-MODEL_PATH = 'ml-service/saved_models/adherence_model_v1.joblib'
+def _find_model_path(filename):
+    candidates = [
+        os.path.join('ml-service', 'saved_models', filename),
+        os.path.join('saved_models', filename),
+        os.path.join(os.path.dirname(__file__), '..', '..', 'saved_models', filename)
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return candidates[0]
+
+MODEL_PATH = _find_model_path('adherence_model_v1.joblib')
 _model_payload = None
 
 def get_model():
     global _model_payload
-    if _model_payload is None and os.path.exists(MODEL_PATH):
+    path = _find_model_path('adherence_model_v1.joblib')
+    if _model_payload is None and os.path.exists(path):
         try:
-            _model_payload = joblib.load(MODEL_PATH)
+            _model_payload = joblib.load(path)
         except Exception as e:
             print(f"Warning: Could not load adherence model: {e}")
     return _model_payload
