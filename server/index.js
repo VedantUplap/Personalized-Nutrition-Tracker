@@ -1,7 +1,25 @@
-require('dotenv').config();
+const path = require('path');
+const dotenv = require('dotenv');
+
+const envCandidates = [
+    path.resolve(__dirname, '..', '.env'),
+    path.resolve(__dirname, '..', '..', '.env')
+];
+
+let loadedEnv = false;
+for (const envPath of envCandidates) {
+    const result = dotenv.config({ path: envPath });
+    if (!result || !result.error) {
+        loadedEnv = true;
+        break;
+    }
+}
+if (!loadedEnv) {
+    dotenv.config();
+}
+
 const express = require('express');
 const cors = require('cors');
-const path = require('path');
 
 const app = express();
 

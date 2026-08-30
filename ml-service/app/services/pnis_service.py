@@ -1,12 +1,17 @@
 import numpy as np
 from app.schemas.prediction_schemas import UserHistoryInput, PNISScoreResponse
 
+DAYS_REQUIRED = 14
+
+
 def calculate_pnis_score(history: UserHistoryInput) -> PNISScoreResponse:
     profile = history.profile
     summaries = history.daily_summaries
-    active_summaries = [s for s in summaries if s.total_calories > 0]
+    completed = [s for s in summaries if s.log_date != history.as_of_date]
+    active_summaries = [s for s in completed if s.total_calories > 0]
     
-    is_cold_start = len(active_summaries) < 3
+    logging_days = len(active_summaries)
+    is_cold_start = logging_days < DAYS_REQUIRED
     
     target_cal = profile.recommended_calories or 2000
     target_prot = profile.recommended_protein or 150
@@ -22,7 +27,9 @@ def calculate_pnis_score(history: UserHistoryInput) -> PNISScoreResponse:
             diet_diversity_subscore=60,
             consistency_subscore=50,
             status_summary="Baseline Intelligence Score. Log meals consistently to unlock personalized AI tracking.",
-            is_cold_start=True
+            is_cold_start=True,
+            logging_days=0,
+            days_required=DAYS_REQUIRED
         )
         
     cals = [s.total_calories for s in active_summaries]
@@ -85,5 +92,7 @@ def calculate_pnis_score(history: UserHistoryInput) -> PNISScoreResponse:
         diet_diversity_subscore=diversity_subscore,
         consistency_subscore=consistency_subscore,
         status_summary=status,
-        is_cold_start=is_cold_start
+        is_cold_start=is_cold_start,
+        logging_days=min(logging_days, DAYS_REQUIRED),
+        days_required=DAYS_REQUIRED
     )

@@ -117,7 +117,6 @@
                         <p class="ai-subtitle">Predictive nutrition analytics, risk detection & adaptive learning</p>
                     </div>
                 </div>
-                <button class="btn-ai-plan" id="generateMealPlanBtn">⚡ Generate AI Meal Plan</button>
             </div>
 
             <div class="ai-grid-main">
@@ -225,9 +224,6 @@
                     <div class="weight-result" id="weightForecastResult">
                         <p class="weight-result-placeholder">Select a date above and click "Predict Weight" to view the forecast.</p>
                     </div>
-                    <div class="weight-chart-container" id="forecastChartWrap" style="display:none; margin-top:1rem; min-height:220px;">
-                        <canvas id="weightForecastChart"></canvas>
-                    </div>
                 </div>
 
                 <!-- Module 2: Target Weight Timeline -->
@@ -250,27 +246,6 @@
                     <div class="weight-result" id="weightGoalResult">
                         <p class="weight-result-placeholder">Enter a target weight above and click "Calculate Timeline".</p>
                     </div>
-                    <div class="weight-chart-container" id="goalChartWrap" style="display:none; margin-top:1rem; min-height:220px;">
-                        <canvas id="weightGoalChart"></canvas>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ───────────────────────────────────────────────────────────── -->
-        <!-- ADAPTIVE MEAL PLANNER MODAL                                   -->
-        <!-- ───────────────────────────────────────────────────────────── -->
-        <div class="modal-overlay" id="mealPlanModal" style="display:none;">
-            <div class="modal-card">
-                <div class="modal-header">
-                    <div>
-                        <span class="modal-kicker">ADAPTIVE MEAL PLANNER</span>
-                        <h3 id="mealPlanModalTitle">Today's AI Meal Plan</h3>
-                    </div>
-                    <button class="modal-close" id="closeMealPlanModal">&times;</button>
-                </div>
-                <div class="modal-body" id="mealPlanModalBody">
-                    <div class="empty-state">Loading AI meal plan…</div>
                 </div>
             </div>
         </div>

@@ -3,6 +3,10 @@ class Analytics {
         if (!API.isLoggedIn()) { window.location.href = '/login.html'; return; }
         this.charts = {};
         this.weeklyData = [];
+        this.weeklyTrendData = [];
+        this.monthlyTrendData = [];
+        this.weeksLogged = 0;
+        this.monthsLogged = 0;
         this.averages   = {};
         this.profile    = null;
         this.mlOverview = null;
@@ -24,21 +28,7 @@ class Analytics {
                 pointColor: '#22c55e',
                 goalColor: '#f43f5e',
                 defaultGoal: 2149,
-                goalKey: 'recommended_calories',
-                samples: {
-                    daily: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                        data: [0, 0, 0, 1750, 0, 0, 950]
-                    },
-                    weekly: {
-                        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                        data: [1840, 1980, 2210, 2149]
-                    },
-                    monthly: {
-                        labels: ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-                        data: [1750, 1890, 2040, 2120, 2190, 2149]
-                    }
-                }
+                goalKey: 'recommended_calories'
             },
             protein: {
                 key: 'protein',
@@ -51,21 +41,7 @@ class Analytics {
                 pointColor: '#3b82f6',
                 goalColor: '#f43f5e',
                 defaultGoal: 150,
-                goalKey: 'recommended_protein',
-                samples: {
-                    daily: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                        data: [0, 0, 0, 110, 0, 0, 65]
-                    },
-                    weekly: {
-                        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                        data: [125, 138, 155, 150]
-                    },
-                    monthly: {
-                        labels: ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-                        data: [115, 128, 142, 148, 154, 150]
-                    }
-                }
+                goalKey: 'recommended_protein'
             },
             carbs: {
                 key: 'carbs',
@@ -78,21 +54,7 @@ class Analytics {
                 pointColor: '#f97316',
                 goalColor: '#f43f5e',
                 defaultGoal: 250,
-                goalKey: 'recommended_carbs',
-                samples: {
-                    daily: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                        data: [0, 0, 0, 195, 0, 0, 120]
-                    },
-                    weekly: {
-                        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                        data: [220, 240, 265, 250]
-                    },
-                    monthly: {
-                        labels: ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-                        data: [210, 230, 245, 255, 260, 250]
-                    }
-                }
+                goalKey: 'recommended_carbs'
             },
             fats: {
                 key: 'fats',
@@ -105,21 +67,7 @@ class Analytics {
                 pointColor: '#eab308',
                 goalColor: '#f43f5e',
                 defaultGoal: 65,
-                goalKey: 'recommended_fats',
-                samples: {
-                    daily: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                        data: [0, 0, 0, 52, 0, 0, 30]
-                    },
-                    weekly: {
-                        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                        data: [55, 60, 68, 65]
-                    },
-                    monthly: {
-                        labels: ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-                        data: [50, 58, 62, 66, 67, 65]
-                    }
-                }
+                goalKey: 'recommended_fats'
             },
             fibre: {
                 key: 'fibre',
@@ -132,21 +80,7 @@ class Analytics {
                 pointColor: '#10b981',
                 goalColor: '#f43f5e',
                 defaultGoal: 25,
-                goalKey: null,
-                samples: {
-                    daily: {
-                        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-                        data: [0, 0, 0, 22, 0, 0, 14]
-                    },
-                    weekly: {
-                        labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                        data: [18, 21, 26, 25]
-                    },
-                    monthly: {
-                        labels: ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'],
-                        data: [16, 19, 22, 24, 26, 25]
-                    }
-                }
+                goalKey: null
             }
         };
 
@@ -162,28 +96,33 @@ class Analytics {
             API.clearSession(); window.location.href = '/login.html';
         });
 
-        const planBtn = document.getElementById('generateMealPlanBtn');
-        if (planBtn) planBtn.addEventListener('click', () => this.loadMealPlan());
-        const closePlanBtn = document.getElementById('closeMealPlanModal');
-        if (closePlanBtn) closePlanBtn.addEventListener('click', () => {
-            document.getElementById('mealPlanModal').style.display = 'none';
-        });
-
         this.setupWeightPredictControls();
         this.setupTrendControls();
 
         try {
-            const [{ weekly, averages }, profile, mlOverview] = await Promise.all([
+            const [weeklyRes, weeklyTrendRes, monthlyTrendRes, profile, mlOverview] = await Promise.all([
                 API.analytics.weekly(),
+                API.analytics.weeklyTrend().catch(err => {
+                    console.warn('[Analytics] weeklyTrend fallback:', err);
+                    return { weekly: [], weeks_logged: 0, weeks_required: 4 };
+                }),
+                API.analytics.monthlyTrend().catch(err => {
+                    console.warn('[Analytics] monthlyTrend fallback:', err);
+                    return { monthly: [], months_logged: 0, months_required: 3 };
+                }),
                 API.profile.get(),
                 API.ml.overview().catch(err => {
                     console.warn('[Analytics ML] Overview fetch warning:', err);
                     return null;
                 })
             ]);
-            this.weeklyData = weekly || [];
-            this.averages   = averages || {};
-            this.profile    = profile;
+            this.weeklyData = weeklyRes?.weekly || [];
+            this.averages = weeklyRes?.averages || {};
+            this.weeklyTrendData = weeklyTrendRes?.weekly || [];
+            this.monthlyTrendData = monthlyTrendRes?.monthly || [];
+            this.weeksLogged = weeklyTrendRes?.weeks_logged || 0;
+            this.monthsLogged = monthlyTrendRes?.months_logged || 0;
+            this.profile = profile;
             this.mlOverview = mlOverview;
 
             this.renderSummaryCards();
@@ -321,6 +260,34 @@ class Analytics {
         return `${config.icon} ${timeframePrefix} ${config.label} Trend`;
     }
 
+    renderLockedState(containerEl, daysLogged, daysRequired, featureLabel, unit = 'Day') {
+        if (!containerEl) return;
+        containerEl.classList.add('locked-feature');
+        let overlay = containerEl.querySelector('.locked-overlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.className = 'locked-overlay';
+            containerEl.appendChild(overlay);
+        }
+        const pct = Math.min(100, Math.round((daysLogged / daysRequired) * 100));
+        overlay.innerHTML = `
+            <div class="locked-message">
+                <p>${featureLabel} unlocks after ${daysRequired} ${unit.toLowerCase()}s of logging</p>
+                <div class="progress-track">
+                    <div class="progress-fill" style="width:${pct}%"></div>
+                </div>
+                <span class="progress-label">${unit} ${daysLogged}/${daysRequired}</span>
+            </div>
+        `;
+    }
+
+    unlockState(containerEl) {
+        if (!containerEl) return;
+        containerEl.classList.remove('locked-feature');
+        const overlay = containerEl.querySelector('.locked-overlay');
+        if (overlay) overlay.remove();
+    }
+
     renderTrendChart() {
         const canvas = document.getElementById('dailyTrendChart');
         if (!canvas) return;
@@ -331,7 +298,6 @@ class Analytics {
         const goalValue = this.getGoalValue(config);
         const tf = this.currentTimeframe;
 
-        // Update UI Top Bar, Tabs & Dots
         const titleEl = document.getElementById('trendCardTitle');
         if (titleEl) titleEl.textContent = this.getTimeframeTitle(config);
 
@@ -341,12 +307,10 @@ class Analytics {
         const legendName = document.getElementById('legendMetricName');
         if (legendName) legendName.textContent = config.label;
 
-        // Tabs active state
         document.querySelectorAll('.trend-tab-btn').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.metric === currentKey);
         });
 
-        // Dots active state
         document.querySelectorAll('.trend-dot').forEach(dot => {
             const dotIdx = parseInt(dot.dataset.index, 10);
             dot.classList.toggle('active', dotIdx === this.currentMetricIndex);
@@ -357,7 +321,6 @@ class Analytics {
             }
         });
 
-        // Extract labels and data series depending on timeframe
         let labels = [];
         let dataValues = [];
 
@@ -368,15 +331,36 @@ class Analytics {
                 labels = this.weeklyData.map(d => d.label || d.day);
                 dataValues = this.weeklyData.map(d => Math.round(d[config.dataKey] || 0));
             } else {
-                labels = config.samples.daily.labels;
-                dataValues = config.samples.daily.data;
+                labels = [];
+                dataValues = [];
             }
         } else if (tf === 'weekly') {
-            labels = config.samples.weekly.labels;
-            dataValues = config.samples.weekly.data;
+            if (this.weeklyTrendData && this.weeklyTrendData.length > 0) {
+                labels = this.weeklyTrendData.map(d => d.label);
+                dataValues = this.weeklyTrendData.map(d => Math.round(d[config.dataKey] || 0));
+            } else {
+                labels = [];
+                dataValues = [];
+            }
         } else if (tf === 'monthly') {
-            labels = config.samples.monthly.labels;
-            dataValues = config.samples.monthly.data;
+            if (this.monthlyTrendData && this.monthlyTrendData.length > 0) {
+                labels = this.monthlyTrendData.map(d => d.label);
+                dataValues = this.monthlyTrendData.map(d => Math.round(d[config.dataKey] || 0));
+            } else {
+                labels = [];
+                dataValues = [];
+            }
+        }
+
+        const chartContainer = canvas.closest('.chart-card') || canvas.parentElement;
+        if (labels.length === 0) {
+            const daysLogged = tf === 'weekly' ? (this.weeksLogged || 0) : (this.monthsLogged || 0);
+            const daysRequired = tf === 'weekly' ? 4 : 3;
+            const unit = tf === 'weekly' ? 'Week' : 'Month';
+            this.renderLockedState(chartContainer, daysLogged, daysRequired, tf === 'weekly' ? 'Weekly trend' : 'Monthly trend', unit);
+            return;
+        } else {
+            this.unlockState(chartContainer);
         }
 
         const goalSeries = labels.map(() => goalValue);
@@ -490,6 +474,13 @@ class Analytics {
 
         // 1. Render PNIS Score Card
         if (data.pnis) {
+            const pnisContainer = document.querySelector('.pnis-hero-card');
+            if (data.pnis.is_cold_start) {
+                this.renderLockedState(pnisContainer, data.pnis.logging_days || 0, data.pnis.days_required || 14, 'Nutrition Intelligence Score');
+            } else {
+                this.unlockState(pnisContainer);
+            }
+
             const pScore = document.getElementById('pnisScore');
             const pGrade = document.getElementById('pnisGrade');
             const pStatus = document.getElementById('pnisStatus');
@@ -596,40 +587,7 @@ class Analytics {
         }
     }
 
-    async loadMealPlan() {
-        const modal = document.getElementById('mealPlanModal');
-        const modalBody = document.getElementById('mealPlanModalBody');
-        if (!modal || !modalBody) return;
-        modal.style.display = 'flex';
-        modalBody.innerHTML = '<div class="empty-state">⚡ Computing personalized AI meal plan…</div>';
 
-        try {
-            const data = await API.ml.mealPlan();
-            modalBody.innerHTML = `
-                <div style="background:var(--surface); padding:1rem; border-radius:var(--radius-sm); margin-bottom:1rem; border:1px solid var(--border)">
-                    <div style="font-size:0.75rem; font-weight:700; color:var(--ink-3); margin-bottom:0.4rem; text-transform:uppercase">PLANNED TARGET vs GOALS</div>
-                    <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.85rem; font-weight:700; font-family:var(--mono)">
-                        <span class="cart-badge cal-badge">🔥 ${data.total_calories} / ${data.target_calories} kcal</span>
-                        <span class="cart-badge prot-badge">💪 ${data.total_protein} / ${data.target_protein}g P</span>
-                        <span class="cart-badge carb-badge">🌾 ${data.total_carbs} / ${data.target_carbs}g C</span>
-                        <span class="cart-badge fat-badge">🥑 ${data.total_fats} / ${data.target_fats}g F</span>
-                    </div>
-                </div>
-                ${data.meals.map(m => `
-                    <div class="meal-plan-card">
-                        <div class="meal-plan-type">${m.meal_type}</div>
-                        <div style="font-weight:700; font-size:0.95rem; color:var(--ink); margin-bottom:0.25rem">${m.food_name}</div>
-                        <div style="font-size:0.78rem; color:var(--ink-3); margin-bottom:0.4rem; font-family:var(--mono)">
-                            Servings: ${m.servings} ${m.serving_unit} | ${m.calories} kcal | P: ${m.protein_g}g | C: ${m.carb_g}g | F: ${m.fat_g}g
-                        </div>
-                        <div style="font-size:0.8rem; color:var(--green); font-style:italic">Reason: ${m.reason}</div>
-                    </div>
-                `).join('')}
-            `;
-        } catch (err) {
-            modalBody.innerHTML = '<div class="empty-state" style="color:var(--red)">Failed to load AI meal plan.</div>';
-        }
-    }
 
     setupWeightPredictControls() {
         const dateInput = document.getElementById('weightForecastDate');
@@ -664,13 +622,19 @@ class Analytics {
     renderWeightForecastResult(data) {
         const el = document.getElementById('weightForecastResult');
         const chartWrap = document.getElementById('forecastChartWrap');
+        const card = document.querySelector('#weightForecastResult')?.closest('.weight-predict-card');
         if (!el) return;
+
+        if (data.is_cold_start) {
+            this.renderLockedState(card, data.logging_days || 0, data.days_required || 14, 'Weight forecast');
+        } else {
+            this.unlockState(card);
+        }
 
         const currentW = Number(data.current_weight_kg || 70.0).toFixed(1);
         const predW = Number(data.predicted_weight_kg).toFixed(1);
         const days = data.days_ahead || 0;
         const targetDateFormatted = new Date(data.target_date + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
-        const sign = data.projected_change_kg > 0 ? '+' : '';
         const interval = data.prediction_interval || { lower: predW, upper: predW };
 
         el.innerHTML = `
@@ -701,91 +665,22 @@ class Analytics {
             </div>
         `;
 
-        if (chartWrap) {
-            chartWrap.style.display = 'block';
-            this.renderForecastChart(data);
-        }
+
     }
 
-    renderForecastChart(data) {
-        const canvas = document.getElementById('weightForecastChart');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (this.charts.forecast) this.charts.forecast.destroy();
 
-        const hist = data.historical_points || [];
-        const fut = data.future_trajectory || [];
-
-        const allPoints = [];
-        hist.forEach(h => allPoints.push({ x: h.date, y: h.weight, type: 'Historical' }));
-        fut.forEach(f => allPoints.push({ x: f.date, y: f.weight, type: 'Predicted' }));
-
-        const labels = allPoints.map(p => p.x);
-        const histData = allPoints.map(p => p.type === 'Historical' ? p.y : null);
-        const futData = allPoints.map(p => p.type === 'Predicted' ? p.y : null);
-        // Bridge connection point
-        if (hist.length > 0 && fut.length > 0) {
-            futData[hist.length - 1] = hist[hist.length - 1].weight;
-        }
-
-        this.charts.forecast = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: labels,
-                datasets: [
-                    {
-                        label: 'Actual Weight',
-                        data: histData,
-                        borderColor: '#3b82f6',
-                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                        pointBackgroundColor: '#3b82f6',
-                        pointRadius: 4,
-                        borderWidth: 2,
-                        tension: 0.3
-                    },
-                    {
-                        label: 'Predicted Trajectory',
-                        data: futData,
-                        borderColor: '#16a34a',
-                        borderDash: [5, 5],
-                        backgroundColor: 'rgba(22, 163, 74, 0.08)',
-                        pointBackgroundColor: '#16a34a',
-                        pointRadius: 4,
-                        borderWidth: 2,
-                        tension: 0.3,
-                        fill: true
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { position: 'top', labels: this.chartDefaults() },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => ` ${ctx.dataset.label}: ${ctx.parsed.y} kg`
-                        }
-                    }
-                },
-                scales: {
-                    y: {
-                        ticks: { callback: v => `${v} kg`, font: this.chartDefaults().font, color: '#94a3b8' },
-                        grid: { color: 'rgba(0, 0, 0, 0.04)' }
-                    },
-                    x: {
-                        ticks: { font: this.chartDefaults().font, color: '#64748b' },
-                        grid: { display: false }
-                    }
-                }
-            }
-        });
-    }
 
     renderWeightGoalResult(data) {
         const el = document.getElementById('weightGoalResult');
         const chartWrap = document.getElementById('goalChartWrap');
+        const card = document.querySelector('#weightGoalResult')?.closest('.weight-predict-card');
         if (!el) return;
+
+        if (data.is_cold_start) {
+            this.renderLockedState(card, data.logging_days || 0, data.days_required || 14, 'Weight goal');
+        } else {
+            this.unlockState(card);
+        }
 
         const currentW = Number(data.current_weight_kg || 70.0).toFixed(1);
         const targetW = Number(data.target_weight_kg).toFixed(1);

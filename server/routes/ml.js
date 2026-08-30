@@ -4,6 +4,7 @@ const db = require('../db');
 const auth = require('../middleware/auth');
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000/api/ml';
+const { toLocalDateString } = require('../utils/date');
 
 async function fetchMLService(endpoint, bodyData) {
     try {
@@ -56,21 +57,36 @@ async function getUserMLContext(userId) {
         [userId]
     );
     
-    // 3. Get Weight History
-    const [weightRows] = await db.query(
-        `SELECT recorded_date, weight_kg FROM user_health_history
-         WHERE user_id = ? ORDER BY recorded_date ASC LIMIT 30`,
-        [userId]
-    );
+    // 3. Get Weight History (gracefully handle if table doesn't exist)
+    let weightRows = [];
+    try {
+        const [rows] = await db.query(
+            `SELECT recorded_date, weight_kg FROM user_health_history
+             WHERE user_id = ? ORDER BY recorded_date ASC LIMIT 30`,
+            [userId]
+        );
+        weightRows = rows || [];
+    } catch (err) {
+        if (err.code !== 'ER_NO_SUCH_TABLE') throw err;
+        // Table doesn't exist, that's okay — use empty array
+    }
     
-    // 4. Get Recommendation Feedback History
-    const [feedbackRows] = await db.query(
-        `SELECT food_item_id, action, created_at FROM recommendation_feedback
-         WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
-        [userId]
-    );
+    // 4. Get Recommendation Feedback History (gracefully handle if table doesn't exist)
+    let feedbackRows = [];
+    try {
+        const [rows] = await db.query(
+            `SELECT food_item_id, action, created_at FROM recommendation_feedback
+             WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
+            [userId]
+        );
+        feedbackRows = rows || [];
+    } catch (err) {
+        if (err.code !== 'ER_NO_SUCH_TABLE') throw err;
+        // Table doesn't exist, that's okay — use empty array
+    }
     
     return {
+        as_of_date: toLocalDateString(new Date()),
         profile: {
             user_id: profile.id,
             age: profile.age || 25,
@@ -110,6 +126,10 @@ router.get('/overview', auth, async (req, res) => {
     try {
         const mlContext = await getUserMLContext(req.user.id);
         
+        // Calculate logging days (completed days with calories > 0)
+        const loggingDays = mlContext.daily_summaries.filter(s => (s.total_calories || 0) > 0).length;
+        const daysRequired = 14;
+        
         // Parallel requests to ML service
         const [pnisRes, calorieRes, riskRes, adherenceRes] = await Promise.all([
             fetchMLService('/pnis', mlContext),
@@ -120,6 +140,7 @@ router.get('/overview', auth, async (req, res) => {
         
         // Fallbacks if ML service unavailable
         const baselineCal = mlContext.profile.recommended_calories || 2000;
+        const isColdStart = loggingDays < daysRequired;
         
         const responseData = {
             pnis: pnisRes || {
@@ -131,7 +152,9 @@ router.get('/overview', auth, async (req, res) => {
                 diet_diversity_subscore: 70,
                 consistency_subscore: 60,
                 status_summary: "Log your daily meals to unlock full personalized AI predictions.",
-                is_cold_start: true
+                is_cold_start: isColdStart,
+                logging_days: loggingDays,
+                days_required: daysRequired
             },
             calorie_target: calorieRes || {
                 predicted_target: baselineCal,
@@ -139,8 +162,10 @@ router.get('/overview', auth, async (req, res) => {
                 adaptive_adjustment: 0,
                 confidence: 0.70,
                 explanation: "Standard calorie target based on Mifflin-St Jeor profile calculation.",
-                is_cold_start: true,
-                model_version: "calorie_baseline_v1"
+                is_cold_start: isColdStart,
+                model_version: "calorie_baseline_v1",
+                logging_days: loggingDays,
+                days_required: daysRequired
             },
             nutritional_risks: riskRes || {
                 nutritional_risks: [
@@ -159,17 +184,21 @@ router.get('/overview', auth, async (req, res) => {
                         recommendation: "Maintain good protein intake with lentils, paneer, or eggs."
                     }
                 ],
-                is_cold_start: true,
+                is_cold_start: isColdStart,
                 model_version: "risk_baseline_v1",
-                explanation: "Initial risk estimation."
+                explanation: "Initial risk estimation.",
+                logging_days: loggingDays,
+                days_required: daysRequired
             },
             adherence: adherenceRes || {
                 predicted_adherence_pct: 75.0,
                 adherence_risk: "MEDIUM",
                 positive_factors: ["✓ Profile nutrition targets established"],
                 risk_factors: ["⚠ Consistent daily logging required"],
-                is_cold_start: true,
-                model_version: "adherence_baseline_v1"
+                is_cold_start: isColdStart,
+                model_version: "adherence_baseline_v1",
+                logging_days: loggingDays,
+                days_required: daysRequired
             },
             ml_service_online: pnisRes !== null
         };
@@ -375,42 +404,6 @@ router.post('/recommendations/feedback', auth, async (req, res) => {
     }
 });
 
-// GET /api/ml/meal-plan
-router.get('/meal-plan', auth, async (req, res) => {
-    try {
-        const mlContext = await getUserMLContext(req.user.id);
-        const planRes = await fetchMLService('/meal-plan', mlContext);
-        if (planRes) {
-            return res.json(planRes);
-        }
-        
-        // Express fallback plan
-        res.json({
-            target_date: "Today",
-            total_calories: 1650,
-            total_protein: 110,
-            total_carbs: 210,
-            total_fats: 45,
-            total_fibre: 25,
-            target_calories: mlContext.profile.recommended_calories,
-            target_protein: mlContext.profile.recommended_protein,
-            target_carbs: mlContext.profile.recommended_carbs,
-            target_fats: mlContext.profile.recommended_fats,
-            target_fibre: 25,
-            meals: [
-                { meal_type: "Breakfast", food_id: 1, food_name: "Hot tea & Oats Porridge", servings: 1, serving_unit: "bowl", calories: 320, protein_g: 12, carb_g: 48, fat_g: 6, fibre_g: 5.5, reason: "Morning fiber & energy" },
-                { meal_type: "Lunch", food_id: 2, food_name: "Dal Makhani & Chapati", servings: 1, serving_unit: "plate", calories: 580, protein_g: 24, carb_g: 78, fat_g: 14, fibre_g: 9, reason: "High protein meal" },
-                { meal_type: "Snacks", food_id: 3, food_name: "Sprouts Chaat", servings: 1, serving_unit: "bowl", calories: 210, protein_g: 9, carb_g: 32, fat_g: 3.5, fibre_g: 4, reason: "Low fat protein snack" },
-                { meal_type: "Dinner", food_id: 4, food_name: "Paneer Tikka & Salad", servings: 1, serving_unit: "plate", calories: 540, protein_g: 28, carb_g: 52, fat_g: 18, fibre_g: 4.5, reason: "Easy digestion protein" }
-            ],
-            is_cold_start: true
-        });
-    } catch (err) {
-        console.error('Get meal plan error:', err);
-        res.status(500).json({ error: 'Server error generating meal plan.' });
-    }
-});
-
 // GET /api/ml/evaluation
 router.get('/evaluation', auth, async (req, res) => {
     try {
@@ -521,12 +514,18 @@ function trendLabel(rate) {
 router.get('/weight-forecast', auth, async (req, res) => {
     try {
         const mlContext = await getUserMLContext(req.user.id);
+        const loggingDays = mlContext.daily_summaries.filter(s => (s.total_calories || 0) > 0).length;
+        const daysRequired = 14;
         const targetDate = String(req.query.target_date || '').slice(0, 10);
         const mlRes = await fetchMLService(
             `/weight-forecast?target_date=${encodeURIComponent(targetDate)}`,
             mlContext
         );
-        if (mlRes) return res.json(mlRes);
+        if (mlRes) {
+            mlRes.logging_days = loggingDays;
+            mlRes.days_required = daysRequired;
+            return res.json(mlRes);
+        }
 
         const stats = fallbackDailyRate(mlContext);
         const today = localToday();
@@ -555,7 +554,9 @@ router.get('/weight-forecast', auth, async (req, res) => {
             confidence: stats.coldStart ? 0.58 : 0.75,
             explanation: `Energy-balance estimation from intake & weight history: ${change >= 0 ? '+' : ''}${change} kg by ${iso}.`,
             is_cold_start: stats.coldStart,
-            model_version: 'weight_baseline_v1'
+            model_version: 'weight_baseline_v1',
+            logging_days: loggingDays,
+            days_required: daysRequired
         });
     } catch (err) {
         console.error('Weight forecast error:', err);
@@ -571,11 +572,17 @@ router.get('/weight-goal', auth, async (req, res) => {
             return res.status(400).json({ error: 'target_weight must be a number between 35 and 200 kg.' });
         }
         const mlContext = await getUserMLContext(req.user.id);
+        const loggingDays = mlContext.daily_summaries.filter(s => (s.total_calories || 0) > 0).length;
+        const daysRequired = 14;
         const mlRes = await fetchMLService(
             `/weight-goal?target_weight=${encodeURIComponent(targetWeight)}`,
             mlContext
         );
-        if (mlRes) return res.json(mlRes);
+        if (mlRes) {
+            mlRes.logging_days = loggingDays;
+            mlRes.days_required = daysRequired;
+            return res.json(mlRes);
+        }
 
         const stats = fallbackDailyRate(mlContext);
         const target = Math.round(clip(targetWeight, 35, 200) * 10) / 10;
@@ -593,7 +600,9 @@ router.get('/weight-goal', auth, async (req, res) => {
                 confidence: stats.coldStart ? 0.58 : 0.75,
                 explanation: 'You are already within 0.2 kg of this target.',
                 is_cold_start: stats.coldStart,
-                model_version: 'weight_baseline_v1'
+                model_version: 'weight_baseline_v1',
+                logging_days: loggingDays,
+                days_required: daysRequired
             });
         }
         const sameDirection = (gap < 0 && stats.rate < -0.005) || (gap > 0 && stats.rate > 0.005);
@@ -609,7 +618,9 @@ router.get('/weight-goal', auth, async (req, res) => {
                 confidence: stats.coldStart ? 0.58 : 0.75,
                 explanation: `Current trend (${trendLabel(stats.rate)}) does not move toward ${target} kg.`,
                 is_cold_start: stats.coldStart,
-                model_version: 'weight_baseline_v1'
+                model_version: 'weight_baseline_v1',
+                logging_days: loggingDays,
+                days_required: daysRequired
             });
         }
         const rawDays = Math.abs(gap) / Math.abs(stats.rate);
@@ -626,7 +637,9 @@ router.get('/weight-goal', auth, async (req, res) => {
             confidence: stats.coldStart ? 0.58 : 0.75,
             explanation: `Energy-balance fallback (ML service offline): about ${days} days to ${target} kg.`,
             is_cold_start: stats.coldStart,
-            model_version: 'weight_baseline_v1'
+            model_version: 'weight_baseline_v1',
+            logging_days: loggingDays,
+            days_required: daysRequired
         });
     } catch (err) {
         console.error('Weight goal error:', err);

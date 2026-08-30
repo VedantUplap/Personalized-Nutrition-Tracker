@@ -223,12 +223,6 @@ class Dashboard {
         document.getElementById('modalAddBtn').addEventListener('click', () => {
             if (this.currentModalFood) { this.addToCart(this.currentModalFood); this.closeModal(); }
         });
-        const planBtn = document.getElementById('generateMealPlanBtn');
-        if (planBtn) planBtn.addEventListener('click', () => this.loadMealPlan());
-        const closePlanBtn = document.getElementById('closeMealPlanModal');
-        if (closePlanBtn) closePlanBtn.addEventListener('click', () => {
-            document.getElementById('mealPlanModal').style.display = 'none';
-        });
     }
 
     async loadProfile() {
@@ -988,39 +982,7 @@ class Dashboard {
         }
     }
 
-    async loadMealPlan() {
-        const modal = document.getElementById('mealPlanModal');
-        const modalBody = document.getElementById('mealPlanModalBody');
-        modal.style.display = 'flex';
-        modalBody.innerHTML = '<div class="empty-state">⚡ Computing personalized AI meal plan…</div>';
-        
-        try {
-            const data = await API.ml.mealPlan();
-            modalBody.innerHTML = `
-                <div style="background:var(--surface); padding:1rem; border-radius:var(--radius-sm); margin-bottom:1rem; border:1px solid var(--border)">
-                    <div style="font-size:0.75rem; font-weight:700; color:var(--ink-3); margin-bottom:0.4rem; text-transform:uppercase">PLANNED TARGET vs GOALS</div>
-                    <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.85rem; font-weight:700; font-family:var(--mono)">
-                        <span class="cart-badge cal-badge">🔥 ${data.total_calories} / ${data.target_calories} kcal</span>
-                        <span class="cart-badge prot-badge">💪 ${data.total_protein} / ${data.target_protein}g P</span>
-                        <span class="cart-badge carb-badge">🌾 ${data.total_carbs} / ${data.target_carbs}g C</span>
-                        <span class="cart-badge fat-badge">🥑 ${data.total_fats} / ${data.target_fats}g F</span>
-                    </div>
-                </div>
-                ${data.meals.map(m => `
-                    <div class="meal-plan-card">
-                        <div class="meal-plan-type">${m.meal_type}</div>
-                        <div style="font-weight:700; font-size:0.95rem; color:var(--ink); margin-bottom:0.25rem">${m.food_name}</div>
-                        <div style="font-size:0.78rem; color:var(--ink-3); margin-bottom:0.4rem; font-family:var(--mono)">
-                            Servings: ${m.servings} ${m.serving_unit} | ${m.calories} kcal | P: ${m.protein_g}g | C: ${m.carb_g}g | F: ${m.fat_g}g
-                        </div>
-                        <div style="font-size:0.8rem; color:var(--green); font-style:italic">Reason: ${m.reason}</div>
-                    </div>
-                `).join('')}
-            `;
-        } catch (err) {
-            modalBody.innerHTML = '<div class="empty-state" style="color:var(--red)">Failed to load AI meal plan.</div>';
-        }
-    }
+
 
     updateDisplay() {
         const t = this.todayLog.totals;

@@ -73,6 +73,8 @@ const API = (() => {
 
         analytics: {
             weekly: () => request('GET', '/analytics/weekly'),
+            weeklyTrend: () => request('GET', '/analytics/weekly-trend'),
+            monthlyTrend: () => request('GET', '/analytics/monthly-trend'),
             streak: () => request('GET', '/analytics/streak')
         },
 

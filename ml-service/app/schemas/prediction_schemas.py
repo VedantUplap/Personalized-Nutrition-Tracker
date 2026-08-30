@@ -25,6 +25,7 @@ class DailyLogSummaryItem(BaseModel):
     total_calcium: Optional[float] = 0.0
 
 class UserHistoryInput(BaseModel):
+    as_of_date: Optional[str] = None
     profile: UserProfileInput
     daily_summaries: List[DailyLogSummaryItem] = []
     weight_history: List[Dict[str, Any]] = []
@@ -93,6 +94,8 @@ class PNISScoreResponse(BaseModel):
     consistency_subscore: int
     status_summary: str
     is_cold_start: bool
+    logging_days: int = 0
+    days_required: int = 14
 
 class MealItem(BaseModel):
     meal_type: str  # Breakfast, Lunch, Snacks, Dinner
@@ -137,6 +140,8 @@ class WeightForecastResponse(BaseModel):
     future_trajectory: Optional[List[Dict[str, Any]]] = []
     is_cold_start: bool
     model_version: str
+    logging_days: int = 0
+    days_required: int = 14
 
 class WeightGoalResponse(BaseModel):
     current_weight_kg: float
@@ -149,6 +154,8 @@ class WeightGoalResponse(BaseModel):
     confidence: float
     explanation: str
     trajectory: Optional[List[Dict[str, Any]]] = []
+    logging_days: int = 0
+    days_required: int = 14
     is_cold_start: bool
     model_version: str
 

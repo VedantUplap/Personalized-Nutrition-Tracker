@@ -33,6 +33,8 @@ ACTIVITY_MULTIPLIERS = {
     'very-active': 1.9,
 }
 
+DAYS_REQUIRED = 14
+
 
 def _find_model_path(filename):
     candidates = [
@@ -156,7 +158,8 @@ def _goal_prior_rate(goal: str):
 def estimate_daily_rate(history: UserHistoryInput):
     """Blend 14-day weight trend, energy-balance physics, and the magic.csv-trained regressor."""
     profile = history.profile
-    active = [s for s in (history.daily_summaries or []) if (s.total_calories or 0) > 0]
+    completed = [s for s in (history.daily_summaries or []) if s.log_date != history.as_of_date]
+    active = [s for s in completed if (s.total_calories or 0) > 0]
     logging_days = len(active)
 
     tdee = _maintenance_tdee(profile)
@@ -168,7 +171,7 @@ def estimate_daily_rate(history: UserHistoryInput):
     weights = _sorted_weights(history)
     observed = _observed_daily_rate(weights)
 
-    cold_start = logging_days < 3 and len(weights) < 2
+    cold_start = logging_days < DAYS_REQUIRED and len(weights) < 2
 
     # Predict baseline maintenance energy using model trained on magic.csv
     payload = get_model()
@@ -318,6 +321,8 @@ def predict_weight_on_date(history: UserHistoryInput, target_date: str) -> Weigh
         historical_points=historical_points,
         future_trajectory=future_trajectory,
         is_cold_start=stats['cold_start'],
+        logging_days=min(stats['logging_days'], DAYS_REQUIRED),
+        days_required=DAYS_REQUIRED,
         model_version=version
     )
 
@@ -347,6 +352,8 @@ def predict_days_to_target(history: UserHistoryInput, target_weight_kg: float) -
             confidence=stats['confidence'],
             explanation="You have already achieved this target weight.",
             trajectory=[{"date": date.today().isoformat(), "weight": current}],
+            logging_days=min(stats['logging_days'], DAYS_REQUIRED),
+            days_required=DAYS_REQUIRED,
             is_cold_start=stats['cold_start'],
             model_version=version
         )
@@ -370,6 +377,8 @@ def predict_days_to_target(history: UserHistoryInput, target_weight_kg: float) -
             confidence=stats['confidence'],
             explanation=explanation,
             trajectory=[],
+            logging_days=min(stats['logging_days'], DAYS_REQUIRED),
+            days_required=DAYS_REQUIRED,
             is_cold_start=stats['cold_start'],
             model_version=version
         )
@@ -413,6 +422,8 @@ def predict_days_to_target(history: UserHistoryInput, target_weight_kg: float) -
         confidence=stats['confidence'],
         explanation=explanation,
         trajectory=trajectory,
+        logging_days=min(stats['logging_days'], DAYS_REQUIRED),
+        days_required=DAYS_REQUIRED,
         is_cold_start=stats['cold_start'],
         model_version=version
     )

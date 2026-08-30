@@ -43,7 +43,8 @@ router.get('/weekly', auth, async (req, res) => {
             });
         }
 
-        const activeDays = weekly.filter(d => d.total_calories > 0);
+        const todayStr = toLocalDateString(new Date());
+        const activeDays = weekly.filter(d => d.total_calories > 0 && d.date !== todayStr);
         const n   = activeDays.length || 1;
         const avg = {
             calories:    Math.round(activeDays.reduce((s,d) => s + d.total_calories, 0) / n),
@@ -84,6 +85,112 @@ router.get('/streak', auth, async (req, res) => {
 
         res.json({ streak });
     } catch (err) {
+        res.status(500).json({ error: 'Server error.' });
+    }
+});
+
+router.get('/weekly-trend', auth, async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `SELECT ds.log_date, ds.total_calories, ds.total_protein, ds.total_carbs, ds.total_fats,
+                    COALESCE((SELECT SUM(dl.quantity * fi.fibre_g)
+                              FROM daily_logs dl JOIN food_items fi ON fi.id = dl.food_item_id
+                              WHERE dl.user_id = ds.user_id AND dl.log_date = ds.log_date), 0) AS total_fibre
+             FROM daily_summary ds
+             WHERE ds.user_id = ? AND ds.log_date < CURDATE()
+             ORDER BY ds.log_date ASC`,
+            [req.user.id]
+        );
+
+        const weekMap = {};
+        rows.forEach(r => {
+            const d = new Date(r.log_date);
+            const day = d.getDay();
+            const diffToMonday = (day === 0 ? -6 : 1) - day;
+            const monday = new Date(d);
+            monday.setDate(d.getDate() + diffToMonday);
+            const key = toLocalDateString(monday);
+            if (!weekMap[key]) weekMap[key] = { calories: 0, protein: 0, carbs: 0, fats: 0, fibre: 0, days: 0 };
+            weekMap[key].calories += parseFloat(r.total_calories) || 0;
+            weekMap[key].protein += parseFloat(r.total_protein) || 0;
+            weekMap[key].carbs += parseFloat(r.total_carbs) || 0;
+            weekMap[key].fats += parseFloat(r.total_fats) || 0;
+            weekMap[key].fibre += parseFloat(r.total_fibre) || 0;
+            weekMap[key].days += 1;
+        });
+
+        const weekKeys = Object.keys(weekMap).sort().slice(-4);
+        const weekly = weekKeys.map((key, i) => {
+            const w = weekMap[key];
+            const n = w.days || 1;
+            return {
+                label: `Week ${i + 1}`,
+                total_calories: Math.round(w.calories / n),
+                total_protein: Math.round(w.protein / n),
+                total_carbs: Math.round(w.carbs / n),
+                total_fats: Math.round(w.fats / n),
+                total_fibre: Math.round(w.fibre / n)
+            };
+        });
+
+        // Count completed logging days (with calories > 0)
+        const loggingDays = rows.filter(r => (r.total_calories || 0) > 0).length;
+        
+        res.json({ weekly, weeks_logged: weekKeys.length, weeks_required: 4, logging_days: loggingDays, days_required: 4 });
+    } catch (err) {
+        console.error('Weekly trend error:', err);
+        res.status(500).json({ error: 'Server error.' });
+    }
+});
+
+router.get('/monthly-trend', auth, async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `SELECT ds.log_date, ds.total_calories, ds.total_protein, ds.total_carbs, ds.total_fats,
+                    COALESCE((SELECT SUM(dl.quantity * fi.fibre_g)
+                              FROM daily_logs dl JOIN food_items fi ON fi.id = dl.food_item_id
+                              WHERE dl.user_id = ds.user_id AND dl.log_date = ds.log_date), 0) AS total_fibre
+             FROM daily_summary ds
+             WHERE ds.user_id = ? AND ds.log_date < DATE_FORMAT(CURDATE(), '%Y-%m-01')
+             ORDER BY ds.log_date ASC`,
+            [req.user.id]
+        );
+
+        const monthMap = {};
+        rows.forEach(r => {
+            const d = new Date(r.log_date);
+            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            if (!monthMap[key]) monthMap[key] = { calories: 0, protein: 0, carbs: 0, fats: 0, fibre: 0, days: 0 };
+            monthMap[key].calories += parseFloat(r.total_calories) || 0;
+            monthMap[key].protein += parseFloat(r.total_protein) || 0;
+            monthMap[key].carbs += parseFloat(r.total_carbs) || 0;
+            monthMap[key].fats += parseFloat(r.total_fats) || 0;
+            monthMap[key].fibre += parseFloat(r.total_fibre) || 0;
+            monthMap[key].days += 1;
+        });
+
+        const monthKeys = Object.keys(monthMap).sort().slice(-6);
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const monthly = monthKeys.map(key => {
+            const m = monthMap[key];
+            const n = m.days || 1;
+            const monthIdx = parseInt(key.split('-')[1], 10) - 1;
+            return {
+                label: monthNames[monthIdx],
+                total_calories: Math.round(m.calories / n),
+                total_protein: Math.round(m.protein / n),
+                total_carbs: Math.round(m.carbs / n),
+                total_fats: Math.round(m.fats / n),
+                total_fibre: Math.round(m.fibre / n)
+            };
+        });
+
+        // Count completed logging days (with calories > 0)
+        const loggingDays = rows.filter(r => (r.total_calories || 0) > 0).length;
+
+        res.json({ monthly, months_logged: monthKeys.length, months_required: 3, logging_days: loggingDays, days_required: 14 });
+    } catch (err) {
+        console.error('Monthly trend error:', err);
         res.status(500).json({ error: 'Server error.' });
     }
 });

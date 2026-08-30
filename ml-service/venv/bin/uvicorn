@@ -1,4 +1,4 @@
-#!/Users/vedantuplap/Desktop/Personalized-Nutrition-Tracker/ml-service/venv/bin/python3
+np#!/Users/vedantuplap/Desktop/Personalized-Nutrition-Tracker/ml-service/venv/bin/python3
 import sys
 from uvicorn.main import main
 if __name__ == '__main__':
