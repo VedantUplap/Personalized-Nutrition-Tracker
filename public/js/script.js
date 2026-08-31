@@ -22,6 +22,7 @@ class Dashboard {
         this.setupEventListeners();
         try {
             await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods()]);
+            await this.loadRecommendations();
             this.updateStreak();
         } catch (err) {
             this.showToast('Error loading data: ' + err.message, 'error');
@@ -199,6 +200,13 @@ class Dashboard {
             this.filters.vegOnly = !this.filters.vegOnly;
             this.updateVegToggle();
             this.applyFilters();
+            this.loadRecommendations();
+        });
+        document.getElementById('recVegToggle')?.addEventListener('click', () => {
+            this.filters.vegOnly = !this.filters.vegOnly;
+            this.updateVegToggle();
+            this.applyFilters();
+            this.loadRecommendations();
         });
         document.getElementById('ntSpecify').addEventListener('change', () => this.updateRangeUI());
         document.getElementById('ntRangeMin').addEventListener('input', () => this.updateRangeUI());
@@ -244,6 +252,8 @@ class Dashboard {
         }
         this.updateDisplay();
         this.renderFoodList();
+        // Recommendations must recalculate from current remaining budget (Spec §8)
+        this.loadRecommendations();
     }
 
     async loadFoods() {
@@ -311,6 +321,11 @@ class Dashboard {
         if (btn) {
             btn.classList.toggle('active', !!this.filters.vegOnly);
             btn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
+        }
+        const recBtn = document.getElementById('recVegToggle');
+        if (recBtn) {
+            recBtn.classList.toggle('active', !!this.filters.vegOnly);
+            recBtn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
         }
     }
 
@@ -626,6 +641,7 @@ class Dashboard {
             document.getElementById('foodPanel').style.display = 'none';
 
             await this.loadTodayLog();
+            await this.loadRecommendations();
             await this.updateStreak();
             this.showToast(`✅ Logged ${count} item${count > 1 ? 's' : ''} successfully!`, 'success');
         } catch (err) {
@@ -860,10 +876,9 @@ class Dashboard {
             return;
         }
 
-        // Show only the single highest-priority alert
+        // Show all alerts, strongest severity first — stronger alarm overpowers weaker ones in sort order
         issues.sort((a, b) => b.severity - a.severity || b.pctOver - a.pctOver);
-        const main = issues[0];
-        container.innerHTML = `<div class="alert alert-${main.type}"><span>${main.msg}</span></div>`;
+        container.innerHTML = issues.map(a => `<div class="alert alert-${a.type}"><span>${a.msg}</span></div>`).join('');
     }
 
     updateProgressBar(type, consumed, target) {
@@ -910,10 +925,155 @@ class Dashboard {
         try {
             await API.logs.remove(logId);
             await this.loadTodayLog();
+            await this.loadRecommendations();
         } catch (err) {
             this.showToast('Could not remove entry: ' + err.message, 'error');
             btn.disabled    = false;
             btn.textContent = '🗑️ Remove';
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 🏆 FOOD-FIRST RANKED RECOMMENDATIONS (Spec §6-8)
+    // No nutrition numbers exposed — only food name + reason + rank.
+    // Dynamically recalculated from remaining budget after every log.
+    // §1: Hidden until ≥2 nutrients reach 50% (prevents cold-start noise)
+    // ─────────────────────────────────────────────────────────────
+    async loadRecommendations() {
+        const sectionEl = document.getElementById('recommendationsSection');
+        const listEl = document.getElementById('recommendationsList');
+        const hintEl = document.getElementById('recRefreshHint');
+        if (!listEl || !sectionEl) return;
+
+        const totals = this.todayLog?.totals || {};
+        const g = this.goals || {};
+        const hasGoals = !!(g && g.calories);
+        if (!hasGoals) {
+            listEl.innerHTML = '<div class="empty-state" style="padding:1.2rem 0">Set up your profile to get personalized food recommendations.</div>';
+            sectionEl.style.display = 'block';
+            return;
+        }
+
+        // §1: Gate — show only when ≥2 categories (cal/prot/carb/fat/fibre) ≥50%
+        const pcts = [
+            g.calories ? (totals.total_calories || 0) / g.calories : 0,
+            g.protein  ? (totals.total_protein  || 0) / g.protein  : 0,
+            g.carbs    ? (totals.total_carbs    || 0) / g.carbs    : 0,
+            g.fats     ? (totals.total_fats     || 0) / g.fats     : 0,
+            g.fibre    ? (totals.total_fibre    || 0) / g.fibre    : 0,
+        ];
+        const countAbove50 = pcts.filter(p => p >= 0.50).length;
+        if (countAbove50 < 2) {
+            sectionEl.style.display = 'none';
+            return;
+        }
+        sectionEl.style.display = 'block';
+
+        if (hintEl) hintEl.style.display = 'inline-block';
+        try {
+            // Always fetch from server with current remaining — server computes gap-filling score
+            const data = await API.ml.recommendations(6, !!this.filters.vegOnly);
+            const recs = (data && data.recommendations) ? data.recommendations : [];
+
+            if (recs.length === 0) {
+                listEl.innerHTML = '<div class="empty-state" style="padding:1.2rem 0">No recommendations available right now. Log a meal to refresh.</div>';
+                return;
+            }
+
+            // Client-side veg safety filter (mirrors server)
+            let filtered = recs;
+            if (this.filters.vegOnly) {
+                const NON_VEG = ['chicken','mutton','fish','meat','prawn','keema','pork','beef','shrimp','crab','duck','bacon','ham','salmon','tuna'];
+                filtered = recs.filter(r => !NON_VEG.some(kw => String(r.food_name||'').toLowerCase().includes(kw)));
+            }
+
+            // Render ranked list — FOOD-FIRST, no kcal/protein numbers (Spec §6)
+            listEl.innerHTML = filtered.slice(0, 6).map((rec, idx) => {
+                const rank = idx + 1;
+                const emoji = this.getFoodEmoji(rec.food_name);
+                const reason = (rec.explanations && rec.explanations[0]) ? this.escapeHtml(rec.explanations[0]) : 'A balanced option that complements your remaining nutritional gaps.';
+                const name = this.escapeHtml(rec.food_name);
+                // Keep nutrition data internally for add-to-cart but NEVER display numbers
+                return `
+                    <div class="rec-ranked-item" data-food-id="${rec.food_id}" tabindex="0" role="button" aria-label="Add ${name} to cart">
+                        <span class="rec-rank">${rank}</span>
+                        <span class="rec-food-emoji">${emoji}</span>
+                        <div class="rec-food-info">
+                            <div class="rec-food-name">${name}</div>
+                            <div class="rec-food-reason">${reason}</div>
+                        </div>
+                        <button class="rec-add-btn" data-food-id="${rec.food_id}" title="Add to cart" aria-label="Add ${name} to cart">＋</button>
+                    </div>
+                `;
+            }).join('');
+
+            // Helper: add to cart and directly show cart (Spec §2 — Add → cart)
+            const openCart = () => {
+                if (!this.foodPanelOpen) {
+                    this.foodPanelOpen = true;
+                    document.getElementById('foodPanel').style.display = 'block';
+                }
+                if (!this.cartPanelOpen) {
+                    this.toggleCartPanel();
+                } else {
+                    this.renderCartTable();
+                }
+                // Scroll cart into view for immediate feedback
+                document.getElementById('cartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            };
+
+            // Attach handlers: clicking card or + adds to cart and jumps to cart
+            listEl.querySelectorAll('.rec-ranked-item').forEach(item => {
+                const fid = parseInt(item.dataset.foodId);
+                const rec = filtered.find(r => r.food_id === fid);
+                if (!rec) return;
+                const foodObj = {
+                    id: rec.food_id,
+                    food_name: rec.food_name,
+                    energy_kcal: rec.energy_kcal,
+                    protein_g: rec.protein_g,
+                    carb_g: rec.carb_g,
+                    fat_g: rec.fat_g,
+                    fibre_g: rec.fibre_g,
+                    serving_unit: rec.serving_unit,
+                    diet_type: rec.category === 'poultry_meat' || rec.category === 'egg' ? 'nonveg' : 'veg'
+                };
+                item.addEventListener('click', (e) => {
+                    if (e.target.closest('.rec-add-btn')) return;
+                    this.addToCart(foodObj);
+                    openCart();
+                });
+                item.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.addToCart(foodObj); openCart(); }
+                });
+            });
+            listEl.querySelectorAll('.rec-add-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const fid = parseInt(btn.dataset.foodId);
+                    const rec = filtered.find(r => r.food_id === fid);
+                    if (!rec) return;
+                    this.addToCart({
+                        id: rec.food_id,
+                        food_name: rec.food_name,
+                        energy_kcal: rec.energy_kcal,
+                        protein_g: rec.protein_g,
+                        carb_g: rec.carb_g,
+                        fat_g: rec.fat_g,
+                        fibre_g: rec.fibre_g,
+                        serving_unit: rec.serving_unit
+                    });
+                    openCart();
+                });
+            });
+        } catch (err) {
+            // Silent fallback: keep previous or show hint — do not expose error with numbers
+            console.warn('[NutriTrack] Recommendations load failed:', err);
+            if (!listEl.innerHTML.trim() || listEl.innerHTML.includes('Loading')) {
+                listEl.innerHTML = '<div class="empty-state" style="padding:1.2rem 0">Could not load recommendations. Please try again.</div>';
+            }
+        } finally {
+            if (hintEl) hintEl.style.display = 'none';
         }
     }
 

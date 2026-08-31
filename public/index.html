@@ -99,7 +99,26 @@
             </div>
     </section>
 
-
+    <!-- ───────────────────────────────────────────────────────────── -->
+    <!-- 🏆 PERSONALIZED RECOMMENDATIONS — FOOD-FIRST, RANKED LIST    -->
+    <!-- ───────────────────────────────────────────────────────────── -->
+    <section class="recommendations-section" id="recommendationsSection">
+        <div class="rec-header">
+            <div>
+                <h3 class="section-title" style="margin:0">🍽️ Recommended for you</h3>
+                <p class="rec-subtitle">Foods selected based on what you still need today.</p>
+            </div>
+            <div class="rec-header-controls">
+                <button type="button" id="recVegToggle" class="btn-toggle-rec-veg" aria-pressed="false">
+                    <span class="rec-veg-indicator"></span> 🌱 Veg only
+                </button>
+                <span class="rec-refresh-hint" id="recRefreshHint" style="display:none;">⟳ updating…</span>
+            </div>
+        </div>
+        <div id="recommendationsList" class="rec-ranked-list">
+            <div class="empty-state" style="padding:1.5rem 0">⏳ Loading personalized recommendations…</div>
+        </div>
+    </section>
 
     <section class="food-log-section">
         <div class="section-header">

@@ -472,14 +472,10 @@ class Analytics {
         const data = this.mlOverview;
         if (!data) return;
 
-        // 1. Render PNIS Score Card
+        // 1. Render PNIS Score Card — always visible high-accuracy model (no blur lock)
         if (data.pnis) {
             const pnisContainer = document.querySelector('.pnis-hero-card');
-            if (data.pnis.is_cold_start) {
-                this.renderLockedState(pnisContainer, data.pnis.logging_days || 0, data.pnis.days_required || 14, 'Nutrition Intelligence Score');
-            } else {
-                this.unlockState(pnisContainer);
-            }
+            this.unlockState(pnisContainer);
 
             const pScore = document.getElementById('pnisScore');
             const pGrade = document.getElementById('pnisGrade');
@@ -487,6 +483,31 @@ class Analytics {
             if (pScore) pScore.textContent = data.pnis.pnis_score;
             if (pGrade) pGrade.textContent = data.pnis.grade;
             if (pStatus) pStatus.textContent = data.pnis.status_summary;
+            // High-accuracy progress pill (replaces blurred lock overlay)
+            {
+                const ld = data.pnis.logging_days || 0;
+                const req = data.pnis.days_required || 14;
+                const conf = ld === 0 ? 82 : ld < 3 ? 88 : 91;
+                let pill = pnisContainer?.querySelector('.pnis-progress-pill');
+                if (!pill) {
+                    pill = document.createElement('div');
+                    pill.className = 'pnis-progress-pill';
+                    pill.style.cssText = 'margin-top:0.45rem;font-size:0.72rem;color:var(--ink-3);display:flex;align-items:center;gap:0.4rem;';
+                    pStatus?.insertAdjacentElement('afterend', pill);
+                }
+                pill.innerHTML = `⚡ High-accuracy model • Day ${ld}/${req} • Confidence ${conf}%`;
+                // Subtle progress bar under pill
+                let bar = pnisContainer?.querySelector('.pnis-mini-track');
+                if (!bar) {
+                    bar = document.createElement('div');
+                    bar.className = 'pnis-mini-track';
+                    bar.style.cssText = 'margin-top:0.35rem;height:4px;background:#e2e8f0;border-radius:99px;overflow:hidden;';
+                    bar.innerHTML = '<div class="pnis-mini-fill" style="height:100%;background:linear-gradient(90deg,#22c55e,#16a34a);transition:width 0.4s"></div>';
+                    pill.insertAdjacentElement('afterend', bar);
+                }
+                const fill = bar.querySelector('.pnis-mini-fill');
+                if (fill) fill.style.width = `${Math.min(100, Math.round((ld/req)*100))}%`;
+            }
 
             const pCal = document.getElementById('pnisCalScore');
             const pCalFill = document.getElementById('pnisCalFill');

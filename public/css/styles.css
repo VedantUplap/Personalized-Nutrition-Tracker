@@ -2124,6 +2124,157 @@ html.nt-dark .cart-btn:hover {
     border-bottom: none;
 }
 
+/* ─────────────────────────────────────────────────────────────
+   FOOD-FIRST RANKED RECOMMENDATIONS (Spec §6-7)
+   No nutrition numbers — ranked 1..6 with icon + explanation only
+   ───────────────────────────────────────────────────────────── */
+.recommendations-section {
+    background: var(--card);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    padding: 1.75rem;
+    margin-bottom: 2rem;
+}
+
+.rec-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.1rem;
+    flex-wrap: wrap;
+}
+
+.rec-subtitle {
+    font-size: 0.82rem;
+    color: var(--ink-3);
+    margin-top: 0.2rem;
+}
+
+.rec-refresh-hint {
+    font-size: 0.75rem;
+    color: var(--ink-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0.3rem 0.6rem;
+    border-radius: 99px;
+}
+
+.rec-ranked-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.rec-ranked-item {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.85rem 1rem;
+    transition: all var(--t) var(--ease);
+    cursor: pointer;
+}
+
+.rec-ranked-item:hover {
+    border-color: var(--green-light);
+    background: #f8fff9;
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+}
+
+.rec-rank {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, var(--green-light), var(--green));
+    color: #fff;
+    font-weight: 800;
+    font-size: 0.82rem;
+    box-shadow: 0 2px 6px rgba(22,163,74,0.25);
+}
+
+.rec-ranked-item:nth-child(1) .rec-rank { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.rec-ranked-item:nth-child(2) .rec-rank { background: linear-gradient(135deg, #94a3b8, #64748b); }
+.rec-ranked-item:nth-child(3) .rec-rank { background: linear-gradient(135deg, #d97706, #92400e); }
+
+.rec-food-emoji {
+    font-size: 1.8rem;
+    flex-shrink: 0;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #f0fdf4, #eff6ff);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.rec-food-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.rec-food-name {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: var(--ink);
+    line-height: 1.2;
+}
+
+.rec-food-reason {
+    font-size: 0.78rem;
+    color: var(--ink-3);
+    margin-top: 0.15rem;
+    line-height: 1.4;
+}
+
+.rec-add-btn {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: var(--green);
+    color: #fff;
+    font-size: 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 2px 6px rgba(22,163,74,0.3);
+    transition: transform var(--t);
+}
+
+.rec-add-btn:hover { transform: scale(1.12); background: #15803d; }
+
+html.nt-dark .recommendations-section {
+    background: var(--card);
+    border-color: var(--border);
+}
+
+html.nt-dark .rec-ranked-item {
+    background: var(--surface-2);
+    border-color: var(--border);
+}
+
+html.nt-dark .rec-ranked-item:hover {
+    background: var(--surface-3);
+    border-color: #4ade80;
+}
+
+html.nt-dark .rec-food-emoji {
+    background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(59,130,246,0.10));
+}
+
+html.nt-dark .rec-food-reason { color: var(--ink-3); }
+
 .food-info-modal {
     position: fixed;
     inset: 0;
