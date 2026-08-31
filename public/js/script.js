@@ -10,9 +10,9 @@ class Dashboard {
         this.cart             = [];
         this.currentModalFood = null;
         this.filters          = { search: '', vegOnly: false, sortBy: 'default', preference: 'az', specify: 'none', min: 0, max: 0, mode: null };
-        this.foodPanelOpen    = false;
-        this.cartPanelOpen    = false;
-        this.filterPanelOpen  = false;
+        this.foodPanelOpen      = false;
+        this.cartPanelOpen      = false;
+        this.filterPanelOpen    = false;
         this.init();
     }
 
@@ -21,7 +21,7 @@ class Dashboard {
         this.setupLogout();
         this.setupEventListeners();
         try {
-            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods(), this.loadAIRecommendations()]);
+            await Promise.all([this.loadProfile(), this.loadTodayLog(), this.loadFoods()]);
             this.updateStreak();
         } catch (err) {
             this.showToast('Error loading data: ' + err.message, 'error');
@@ -199,19 +199,10 @@ class Dashboard {
             this.filters.vegOnly = !this.filters.vegOnly;
             this.updateVegToggle();
             this.applyFilters();
-            this.loadAIRecommendations();
-        });
-        document.getElementById('recVegToggle')?.addEventListener('click', () => {
-            this.filters.vegOnly = !this.filters.vegOnly;
-            this.updateVegToggle();
-            this.applyFilters();
-            this.loadAIRecommendations();
         });
         document.getElementById('ntSpecify').addEventListener('change', () => this.updateRangeUI());
         document.getElementById('ntRangeMin').addEventListener('input', () => this.updateRangeUI());
         document.getElementById('ntRangeMax').addEventListener('input', () => this.updateRangeUI());
-        document.getElementById('maxxBtn').addEventListener('click', () => this.toggleOptimizationMode('maxx'));
-        document.getElementById('saverBtn').addEventListener('click', () => this.toggleOptimizationMode('saver'));
         document.getElementById('ntApplyFilters').addEventListener('click', () => this.applyFilterPanel());
         document.getElementById('ntResetFilters').addEventListener('click', () => this.resetFilters());
         document.getElementById('cartBtn').addEventListener('click',     () => this.toggleCartPanel());
@@ -253,9 +244,6 @@ class Dashboard {
         }
         this.updateDisplay();
         this.renderFoodList();
-        this.checkAlerts();
-        this.renderRecommendations();
-        await this.loadAIRecommendations();
     }
 
     async loadFoods() {
@@ -324,21 +312,12 @@ class Dashboard {
             btn.classList.toggle('active', !!this.filters.vegOnly);
             btn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
         }
-        const recBtn = document.getElementById('recVegToggle');
-        if (recBtn) {
-            recBtn.classList.toggle('active', !!this.filters.vegOnly);
-            recBtn.setAttribute('aria-pressed', String(!!this.filters.vegOnly));
-        }
     }
 
     syncFilterUI() {
         document.getElementById('ntSortBy').value = this.filters.sortBy;
         document.getElementById('ntPreference').value = this.filters.preference;
         document.getElementById('ntSpecify').value = this.filters.specify;
-        document.getElementById('maxxBtn').classList.toggle('active', this.filters.mode === 'maxx');
-        document.getElementById('saverBtn').classList.toggle('active', this.filters.mode === 'saver');
-        document.getElementById('maxxBtn').setAttribute('aria-pressed', this.filters.mode === 'maxx');
-        document.getElementById('saverBtn').setAttribute('aria-pressed', this.filters.mode === 'saver');
         this.updateRangeUI();
     }
 
@@ -393,14 +372,7 @@ class Dashboard {
         this.toggleFilterPanel(false);
     }
 
-    toggleOptimizationMode(mode) {
-        this._pendingMode = this._pendingMode === mode ? null : mode;
-        const activeMode = this._pendingMode || this.filters.mode || null;
-        document.getElementById('maxxBtn').classList.toggle('active', activeMode === 'maxx');
-        document.getElementById('saverBtn').classList.toggle('active', activeMode === 'saver');
-        document.getElementById('maxxBtn').setAttribute('aria-pressed', String(activeMode === 'maxx'));
-        document.getElementById('saverBtn').setAttribute('aria-pressed', String(activeMode === 'saver'));
-    }
+
 
     resetFilters() {
         this.filters = { search: this.filters.search, vegOnly: this.filters.vegOnly, sortBy: 'default', preference: 'az', specify: 'none', min: 0, max: 0, mode: null };
@@ -774,197 +746,6 @@ class Dashboard {
         }
     }
 
-    async loadAIRecommendations() {
-        const section = document.querySelector('.ai-recommendations-section');
-        const totals = this.todayLog?.totals || {};
-        const g = this.goals || {};
-
-        const calPct  = (g.calories > 0) ? (totals.total_calories || 0) / g.calories : 0;
-        const protPct = (g.protein  > 0) ? (totals.total_protein  || 0) / g.protein  : 0;
-        const carbPct = (g.carbs    > 0) ? (totals.total_carbs    || 0) / g.carbs    : 0;
-        const fatPct  = (g.fats     > 0) ? (totals.total_fats     || 0) / g.fats     : 0;
-        const fibPct  = (g.fibre    > 0) ? (totals.total_fibre    || 0) / g.fibre    : 0;
-
-        let countAbove50 = 0;
-        if (calPct >= 0.50) countAbove50++;
-        if (protPct >= 0.50) countAbove50++;
-        if (carbPct >= 0.50) countAbove50++;
-        if (fatPct >= 0.50) countAbove50++;
-        if (fibPct >= 0.50) countAbove50++;
-
-        // Requirement 2: Hidden at start until at least 2 parameters reach >= 50%
-        if (countAbove50 < 2) {
-            if (section) section.style.display = 'none';
-            return;
-        }
-        if (section) section.style.display = 'block';
-
-        try {
-            const isVegOnly = !!this.filters.vegOnly;
-            const data = await API.ml.recommendations(6, isVegOnly);
-            const grid = document.getElementById('aiRecommendationsGrid');
-            if (!grid) return;
-            grid.innerHTML = '';
-            
-            let recs = data.recommendations || [];
-            
-            // Hard client-side safety filter — guarantee no non-veg items render when toggle is ON
-            if (isVegOnly) {
-                const NON_VEG_KEYWORDS = ['chicken', 'mutton', 'fish', 'meat', 'prawn', 'keema', 'pork', 'beef', 'shrimp', 'crab', 'duck', 'bacon', 'ham', 'salmon', 'tuna', 'sardine', 'roast chicken', 'lemon chicken'];
-                recs = recs.filter(rec => {
-                    const name = (rec.food_name || '').toLowerCase();
-                    return !NON_VEG_KEYWORDS.some(kw => name.includes(kw));
-                });
-            }
-            
-            if (recs.length === 0) {
-                grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">No recommendations match your remaining budget & preferences.</div>';
-                return;
-            }
-            
-            recs.forEach(rec => {
-                const card = this.buildRecCard(rec);
-                grid.appendChild(card);
-            });
-        } catch (err) {
-            console.warn('[NutriTrack AI] Recommendations render warning:', err);
-        }
-    }
-
-    // Build a single recommendation card element
-    buildRecCard(rec) {
-        const card = document.createElement('div');
-        card.className = 'ai-rec-card';
-        card.dataset.foodId = rec.food_id;
-        card.innerHTML = `
-            <div>
-                <div class="ai-rec-header">
-                    <span class="ai-rec-name">${rec.food_name}</span>
-                    <span class="ai-rec-score">Score: ${rec.score}</span>
-                </div>
-                <div class="ai-rec-macros">
-                    <span class="ai-rec-tag cal-badge">🔥 ${rec.energy_kcal} kcal</span>
-                    <span class="ai-rec-tag prot-badge">💪 P: ${rec.protein_g}g</span>
-                    <span class="ai-rec-tag carb-badge">🌾 C: ${rec.carb_g}g</span>
-                    <span class="ai-rec-tag fat-badge">🥑 F: ${rec.fat_g}g</span>
-                    <span class="ai-rec-tag fibre-badge">🌿 Fib: ${rec.fibre_g}g</span>
-                </div>
-                <ul class="ai-rec-explanations">
-                    ${(rec.explanations || []).map(exp => `<li>${exp}</li>`).join('')}
-                </ul>
-            </div>
-            <div class="ai-rec-actions">
-                <button class="btn-fb" data-fid="${rec.food_id}" data-act="accepted" title="Accept Recommendation">👍</button>
-                <button class="btn-fb" data-fid="${rec.food_id}" data-act="rejected" title="Reject Recommendation">👎</button>
-                <button class="btn-rec-log" data-fid="${rec.food_id}">＋ Log Item</button>
-            </div>
-        `;
-        card.querySelectorAll('.btn-fb').forEach(btn => {
-            btn.addEventListener('click', (e) => this.handleRecommendationFeedback(e));
-        });
-        card.querySelector('.btn-rec-log').addEventListener('click', () => {
-            this.addToCartDirect({
-                id: rec.food_id,
-                food_name: rec.food_name,
-                energy_kcal: rec.energy_kcal,
-                protein_g: rec.protein_g,
-                carb_g: rec.carb_g,
-                fat_g: rec.fat_g,
-                fibre_g: rec.fibre_g,
-                serving_unit: rec.serving_unit
-            });
-        });
-        return card;
-    }
-
-    async handleRecommendationFeedback(e) {
-        const btn = e.currentTarget;
-        const foodId = parseInt(btn.dataset.fid);
-        const action = btn.dataset.act;
-        const card = btn.closest('.ai-rec-card');
-        
-        try {
-            if (action === 'rejected' && card) {
-                // Collect IDs currently visible so we can find a truly NEW replacement
-                const currentIds = new Set(
-                    Array.from(document.querySelectorAll('.ai-rec-card[data-food-id]'))
-                        .map(c => parseInt(c.dataset.foodId))
-                );
-
-                // 1. Animate the rejected card out
-                card.style.transition = 'all 0.3s ease';
-                card.style.opacity = '0';
-                card.style.transform = 'scale(0.85) translateX(-20px)';
-
-                // 2. Save rejection to backend (fire & forget the wait)
-                API.ml.sendFeedback(foodId, action).catch(() => {});
-
-                // 3. Show shimmer placeholder while fetching replacement
-                await new Promise(r => setTimeout(r, 320));
-                card.style.transition = 'none';
-                card.style.opacity = '1';
-                card.style.transform = 'none';
-                card.innerHTML = `
-                    <div class="rec-shimmer" style="width:100%; height:130px; border-radius:var(--radius);
-                        background:linear-gradient(90deg, var(--surface) 25%, var(--border) 50%, var(--surface) 75%);
-                        background-size:200% 100%; animation:shimmerSlide 1s infinite;"></div>
-                `;
-
-                // 4. Fetch a fresh pool of recommendations (ask for 10 to have room for a new one)
-                const isVegOnly = !!this.filters.vegOnly;
-                const data = await API.ml.recommendations(10, isVegOnly);
-                let recs = data.recommendations || [];
-
-                // Apply veg filter
-                if (isVegOnly) {
-                    const NON_VEG_KW = ['chicken','mutton','fish','meat','prawn','keema','pork','beef','shrimp','crab','duck','bacon','ham','salmon','tuna'];
-                    recs = recs.filter(r => !NON_VEG_KW.some(kw => (r.food_name||'').toLowerCase().includes(kw)));
-                }
-
-                // Find the first item NOT already visible and NOT the rejected one
-                const replacement = recs.find(r => r.food_id !== foodId && !currentIds.has(r.food_id));
-
-                if (replacement) {
-                    const newCard = this.buildRecCard(replacement);
-                    newCard.style.opacity = '0';
-                    newCard.style.transform = 'scale(0.85) translateX(20px)';
-                    card.parentNode.replaceChild(newCard, card);
-                    // Animate the new card in
-                    requestAnimationFrame(() => {
-                        newCard.style.transition = 'all 0.35s ease';
-                        newCard.style.opacity = '1';
-                        newCard.style.transform = 'none';
-                    });
-                    this.showToast('👎 Replaced with a fresh recommendation!', 'success');
-                } else {
-                    // No replacement available — just remove the card
-                    card.style.transition = 'all 0.25s ease';
-                    card.style.opacity = '0';
-                    await new Promise(r => setTimeout(r, 260));
-                    card.remove();
-                    this.showToast('👎 Removed from recommendations', 'info');
-                }
-
-            } else {
-                // Accepted — pulse the thumbs up button
-                btn.style.transform = 'scale(1.4)';
-                btn.style.borderColor = '#22c55e';
-                await API.ml.sendFeedback(foodId, action);
-                this.showToast('👍 Preference saved!', 'success');
-                setTimeout(() => {
-                    btn.style.transform = '';
-                    btn.style.borderColor = '';
-                }, 700);
-            }
-        } catch (err) {
-            if (card) {
-                card.style.opacity = '1';
-                card.style.transform = 'none';
-            }
-            this.showToast('Failed to save feedback: ' + err.message, 'error');
-        }
-    }
-
     addToCartDirect(food) {
         const existing = this.cart.find(i => i.id == food.id);
         if (existing) {
@@ -1005,11 +786,84 @@ class Dashboard {
         this.updateProgressBar('fats',     vals.fats,     this.goals.fats);
         this.updateProgressBar('fibre',    vals.fibre,    this.goals.fibre);
 
-        document.getElementById('caloriesRemaining').textContent = `${Math.max(0, this.goals.calories - vals.calories)} kcal remaining`;
-        document.getElementById('proteinRemaining').textContent  = `${Math.max(0, this.goals.protein  - vals.protein)}g remaining`;
-        document.getElementById('carbsRemaining').textContent    = `${Math.max(0, this.goals.carbs    - vals.carbs)}g remaining`;
-        document.getElementById('fatsRemaining').textContent     = `${Math.max(0, this.goals.fats     - vals.fats)}g remaining`;
-        document.getElementById('fibreRemaining').textContent    = `${Math.max(0, this.goals.fibre    - vals.fibre)}g remaining`;
+        const setRemaining = (id, consumed, target, unit) => {
+            const el = document.getElementById(id);
+            const diff = consumed - target;
+            if (diff > 0) {
+                el.textContent = `${Math.round(diff)}${unit} over target`;
+            } else {
+                el.textContent = `${Math.max(0, Math.round(-diff))}${unit} remaining`;
+            }
+        };
+
+        setRemaining('caloriesRemaining', vals.calories, this.goals.calories, ' kcal');
+        setRemaining('proteinRemaining',  vals.protein,  this.goals.protein,  'g');
+        setRemaining('carbsRemaining',    vals.carbs,    this.goals.carbs,    'g');
+        setRemaining('fatsRemaining',     vals.fats,     this.goals.fats,     'g');
+        setRemaining('fibreRemaining',    vals.fibre,    this.goals.fibre,    'g');
+
+        this.checkAlerts(vals);
+    }
+
+    checkAlerts(vals) {
+        const container = document.getElementById('alertContainer');
+        if (!container) return;
+
+        const issues = [];
+        const check = (name, consumed, target, msgs) => {
+            if (target <= 0) return;
+            const pctOver = ((consumed - target) / target) * 100;
+            // 0-5%: normal tolerance, no alert
+            if (pctOver <= 5) return;
+
+            let severity = 1, msg = msgs.mild, icon = '🟡', type = 'warning';
+            if (pctOver > 20) {
+                severity = 3; msg = msgs.severe; icon = '🔴'; type = 'danger';
+            } else if (pctOver > 10) {
+                severity = 2; msg = msgs.moderate; icon = '🟠'; type = 'warning';
+            }
+            issues.push({ name, pctOver, severity, msg, icon, type });
+        };
+
+        check('Calories', vals.calories, this.goals.calories, {
+            severe:   "🔴 Calories are significantly above today's target. Consider keeping the rest of today's meals lighter.",
+            moderate: "🟠 Calorie intake is above today's target.",
+            mild:     "🟡 Calories are slightly above today's target."
+        });
+
+        check('Fat', vals.fats, this.goals.fats, {
+            severe:   "🔴 Fat intake is significantly above today's target. Consider lower-fat foods for your next meal.",
+            moderate: "🟠 Fat intake is above today's target.",
+            mild:     "🟡 Fat is slightly above today's target."
+        });
+
+        check('Carbohydrate', vals.carbs, this.goals.carbs, {
+            severe:   "🔴 Carbohydrate intake is significantly above today's target. Consider lower-carb options for your next meal.",
+            moderate: "🟠 Carbohydrate intake is above today's target.",
+            mild:     "🟡 Carbohydrate intake is slightly above today's target."
+        });
+
+        check('Protein', vals.protein, this.goals.protein, {
+            severe:   "🔴 Protein intake is significantly above today's target. Consider balancing your next meals with other nutrients.",
+            moderate: "🟠 Protein intake is above today's target.",
+            mild:     "🟡 Protein is slightly above today's target."
+        });
+
+        check('Fibre', vals.fibre, this.goals.fibre, {
+            severe:   "🔴 Fibre intake is significantly above today's target.",
+            moderate: "🟠 Fibre intake is above today's target.",
+            mild:     "🟡 Fibre intake is slightly above today's target."
+        });
+
+        if (issues.length === 0) {
+            container.innerHTML = '';
+            return;
+        }
+
+        // Show only the single highest-priority alert
+        issues.sort((a, b) => b.severity - a.severity || b.pctOver - a.pctOver);
+        const main = issues[0];
+        container.innerHTML = `<div class="alert alert-${main.type}"><span>${main.msg}</span></div>`;
     }
 
     updateProgressBar(type, consumed, target) {
@@ -1063,58 +917,7 @@ class Dashboard {
         }
     }
 
-    checkAlerts() {
-        const container = document.getElementById('alertContainer');
-        const t   = this.todayLog.totals || {};
-        const cal  = t.total_calories || 0;
-        const prot = t.total_protein  || 0;
-        const g    = this.goals;
-        const alerts = [];
 
-        if (cal > g.calories * 1.15)
-            alerts.push({ type: 'danger',  icon: '⚠️', msg: `Exceeded calorie goal by ${Math.round(cal - g.calories)} kcal. Try lighter meals for the rest of the day.` });
-        else if (cal > g.calories)
-            alerts.push({ type: 'warning', icon: '⚡', msg: `You've just reached your daily calorie goal!` });
-        else if (cal > g.calories * 0.9)
-            alerts.push({ type: 'info',    icon: 'ℹ️', msg: `Only ${Math.round(g.calories - cal)} kcal left in your daily budget.` });
-
-        if (prot < g.protein * 0.5 && cal > 400)
-            alerts.push({ type: 'warning', icon: '💪', msg: `Protein is low (${Math.round(prot)}g of ${g.protein}g). Try adding dal, paneer, or eggs.` });
-
-        container.innerHTML = alerts.map(a =>
-            `<div class="alert alert-${a.type}"><span class="alert-icon">${a.icon}</span><span>${a.msg}</span></div>`
-        ).join('');
-    }
-
-    renderRecommendations() {
-        const section = document.getElementById('recommendationSection');
-        const content = document.getElementById('recommendationContent');
-        const cal  = this.todayLog.totals?.total_calories || 0;
-        const prot = this.todayLog.totals?.total_protein  || 0;
-        const g    = this.goals;
-
-        if (cal < 200) { section.style.display = 'none'; return; }
-        section.style.display = 'block';
-
-        const recs = [];
-        if (cal > g.calories) {
-            recs.push({ title: '🏃 Burn it off', items: ['30 min brisk walk (~150 kcal)', '20 min cycling (~180 kcal)', '15 min jump rope (~200 kcal)', '45 min yoga (~130 kcal)'] });
-        } else if (cal < g.calories * 0.6) {
-            recs.push({ title: '🍽️ Eat more today', items: ['A handful of mixed nuts (+185 kcal)', 'Banana with peanut butter (+285 kcal)', 'Milk smoothie (+150 kcal)', 'Bowl of oats (+200 kcal)'] });
-        }
-        if (prot < g.protein * 0.7) {
-            recs.push({ title: '💪 Boost protein', items: ['2 boiled eggs (+12g)', 'Greek yogurt / dahi (+17g)', '100g paneer (+18g)', 'Dal tadka bowl (+10g)'] });
-        }
-        if (recs.length === 0) {
-            recs.push({ title: '🌟 On track!', items: ['Great balanced macros today', 'Drink 8 glasses of water', 'Keep the streak going!', 'Consider a 15-min evening walk'] });
-        }
-
-        content.innerHTML = recs.map(r => `
-            <div class="rec-card">
-                <p class="rec-card-title">${r.title}</p>
-                <ul class="rec-list">${r.items.map(i => `<li>• ${i}</li>`).join('')}</ul>
-            </div>`).join('');
-    }
 
     async updateStreak() {
         try {

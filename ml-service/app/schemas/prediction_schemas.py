@@ -78,6 +78,10 @@ class RecommendationItem(BaseModel):
     serving_unit: str
     score: float
     explanations: List[str]
+    food_icon: Optional[str] = ''
+    category: Optional[str] = ''
+    gap_closure_pct: Optional[int] = None
+    overshoot_warning: Optional[str] = None
 
 class RecommendationResponse(BaseModel):
     recommendations: List[RecommendationItem]

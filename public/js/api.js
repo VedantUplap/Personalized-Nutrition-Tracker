@@ -90,7 +90,8 @@ const API = (() => {
 
         ml: {
             overview:        ()                                => request('GET',  '/ml/overview'),
-            recommendations: (limit = 6, vegOnly = false)      => request('GET',  `/ml/recommendations?limit=${limit}&veg_only=${vegOnly ? 1 : 0}`),
+            recommendations: (limit = 6, vegOnly = false, mode = 'max') =>
+                request('GET', `/ml/recommendations?limit=${limit}&veg_only=${vegOnly ? 1 : 0}&mode=${mode}`),
             sendFeedback:    (food_item_id, action)            => request('POST', '/ml/recommendations/feedback', { food_item_id, action }),
             mealPlan:        (date = '')             => request('GET',  `/ml/meal-plan${date ? '?date=' + date : ''}`),
             evaluation:      ()                      => request('GET',  '/ml/evaluation'),

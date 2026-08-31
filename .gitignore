@@ -1,18 +1,33 @@
-node_modules/
+# Environment & Secrets
 .env
+.env.*
+!.env.example
+
+# Node Dependencies
+node_modules/
+
+# Python Virtual Environments
+venv/
+.venv/
+ml-service/venv/
+
+# Python Bytecode & Cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Logs & Debugging
 *.log
 npm-debug.log*
-.DS_Store
+yarn-debug.log*
+yarn-error.log*
 
-# Keep required app files tracked
-!package.json
-!package-lock.json
-!public/
-!server/
-!scripts/
-!README.md
-!README-*.md
-!README-*.txt
-ml-service/venv/
-__pycache__/
-*.pyc
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporary files
+tmp_*.sql

@@ -1,5 +1,6 @@
 import os
 import json
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from app.schemas.prediction_schemas import (
     UserHistoryInput, CaloriePredictionResponse,
@@ -41,9 +42,18 @@ def get_adherence_prediction(history: UserHistoryInput):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/recommendations", response_model=RecommendationResponse)
-def get_recommendations(history: UserHistoryInput, limit: int = Query(6, ge=1, le=20), veg_only: bool = False):
+def get_recommendations(
+    history: UserHistoryInput,
+    limit: int = Query(6, ge=1, le=20),
+    veg_only: bool = False,
+    mode: Optional[str] = Query("max"),
+    target_macro: Optional[str] = Query(None),
+):
     try:
-        return get_personalized_recommendations(history, limit=limit, veg_only=veg_only)
+        return get_personalized_recommendations(
+            history, limit=limit, veg_only=veg_only,
+            mode=mode, target_macro=target_macro
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

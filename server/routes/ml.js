@@ -225,9 +225,10 @@ router.get('/recommendations', auth, async (req, res) => {
         const mlContext = await getUserMLContext(req.user.id);
         const limit = parseInt(req.query.limit) || 6;
         const vegOnly = req.query.veg_only === '1' || req.query.veg_only === 'true' || req.query.vegOnly === 'true';
+        const mode = (req.query.mode === 'min' || req.query.mode === 'save') ? 'min' : 'max';
         
-        // Pass 'true'/'false' string — FastAPI's bool coercion handles these
-        const recRes = await fetchMLService(`/recommendations?limit=${limit}&veg_only=${vegOnly ? 'true' : 'false'}`, mlContext);
+        // Query Python ML microservice
+        const recRes = await fetchMLService(`/recommendations?limit=${limit}&veg_only=${vegOnly ? 'true' : 'false'}&mode=${mode}`, mlContext);
         
         if (recRes) {
             // Hard post-filter: if vegOnly, strip any non-veg items that slipped through
@@ -245,30 +246,39 @@ router.get('/recommendations', auth, async (req, res) => {
         const rejectedIds = (mlContext.feedback_history || [])
             .filter(f => f.action === 'rejected')
             .map(f => f.food_item_id);
+        const acceptedIds = new Set(
+            (mlContext.feedback_history || [])
+                .filter(f => f.action === 'accepted')
+                .map(f => f.food_item_id)
+        );
 
         const profile = mlContext.profile || {};
         const summaries = mlContext.daily_summaries || [];
         const targetCal = profile.recommended_calories || 2000;
         const targetProt = profile.recommended_protein || 150;
+        const targetCarb = profile.recommended_carbs || 250;
         const targetFat = profile.recommended_fats || 65;
+        const targetFib = 25.0;
 
-        let consumedCal = 0, consumedProt = 0, consumedFat = 0;
+        let consumedCal = 0, consumedProt = 0, consumedCarb = 0, consumedFat = 0, consumedFib = 0;
         if (summaries.length > 0) {
             const todayS = summaries[summaries.length - 1];
             consumedCal = todayS.total_calories || 0;
             consumedProt = todayS.total_protein || 0;
+            consumedCarb = todayS.total_carbs || 0;
             consumedFat = todayS.total_fats || 0;
+            consumedFib = todayS.total_fibre || 0;
         }
 
         const remCal = targetCal - consumedCal;
         const remProt = targetProt - consumedProt;
+        const remCarb = targetCarb - consumedCarb;
         const remFat = targetFat - consumedFat;
-
-        let calCeiling = Math.max(50, remCal > 0 ? (remCal <= 120 ? remCal + 5 : remCal * 1.05) : 35);
+        const remFib = targetFib - consumedFib;
 
         let sql = `SELECT id AS food_id, food_code, food_name, energy_kcal, protein_g, carb_g, fat_g, fibre_g, serving_unit, diet_type
-                   FROM food_items WHERE energy_kcal <= ?`;
-        const params = [calCeiling];
+                   FROM food_items WHERE 1=1`;
+        const params = [];
         if (rejectedIds.length > 0) {
             sql += ` AND id NOT IN (?)`;
             params.push(rejectedIds);
@@ -277,92 +287,196 @@ router.get('/recommendations', auth, async (req, res) => {
             sql += ` AND LOWER(diet_type) = 'veg'`;
         }
 
-        // If fat is exceeded, prioritize low fat and high fiber
-        if (remFat <= 0) {
-            sql += ` AND fat_g <= 3.0 ORDER BY fibre_g DESC, energy_kcal ASC LIMIT 30`;
-        } else if (remProt > 15) {
-            sql += ` ORDER BY protein_g DESC, fibre_g DESC LIMIT 30`;
-        } else {
-            sql += ` ORDER BY fibre_g DESC, energy_kcal ASC LIMIT 30`;
-        }
-
         const [foods] = await db.query(sql, params);
+
+        const DESSERT_KEYWORDS = ['ladoo', 'laddu', 'burfi', 'barfi', 'halwa', 'kheer', 'cake', 'pastry', 'sweet', 'mithai', 'chikki', 'peda', 'jalebi', 'gulab jamun', 'rasgulla', 'malpua', 'shrikhand', 'ice cream', 'murabba', 'jam', 'jelly', 'squash', 'syrup', 'icing', 'frosting', 'cookie', 'biscuit', 'shortbread', 'fudge', 'drops'];
 
         function getCategory(name) {
             const n = String(name || '').toLowerCase();
-            if (n.includes('chicken') || n.includes('mutton') || n.includes('fish') || n.includes('meat') || n.includes('keema')) return 'poultry_meat';
-            if (n.includes('egg') || n.includes('omelet') || n.includes('anda')) return 'egg';
-            if (n.includes('dal') || n.includes('lentil') || n.includes('moong') || n.includes('chana') || n.includes('rajma') || n.includes('pulse')) return 'dal_pulse';
-            if (n.includes('soup') || n.includes('consomme') || n.includes('broth')) return 'soup_broth';
-            if (n.includes('chutney') || n.includes('achaar') || n.includes('pickle')) return 'chutney_condiment';
-            if (n.includes('salad') || n.includes('fruit') || n.includes('raita') || n.includes('cucumber') || n.includes('sprout')) return 'salad_fruit';
-            if (n.includes('cheela') || n.includes('chilla') || n.includes('dosa') || n.includes('dhokla') || n.includes('dalia') || n.includes('oats')) return 'grain_staple';
-            if (n.includes('paneer') || n.includes('curd') || n.includes('dahi') || n.includes('lassi') || n.includes('chaas')) return 'dairy';
-            return 'vegetable_other';
+            if (DESSERT_KEYWORDS.some(k => n.includes(k))) return { key: 'sweet_dessert', icon: '🍬' };
+            if (n.includes('chicken') || n.includes('mutton') || n.includes('fish') || n.includes('meat') || n.includes('keema') || n.includes('prawn')) return { key: 'poultry_meat', icon: '🍗' };
+            if (n.includes('egg') || n.includes('omelet') || n.includes('anda')) return { key: 'egg', icon: '🥚' };
+            if (n.includes('dal') || n.includes('lentil') || n.includes('moong') || n.includes('chana') || n.includes('rajma') || n.includes('pulse')) return { key: 'dal_pulse', icon: '🥣' };
+            if (n.includes('soup') || n.includes('consomme') || n.includes('broth')) return { key: 'soup_broth', icon: '🍲' };
+            if (n.includes('nut') || n.includes('almond') || n.includes('cashew') || n.includes('peanut') || n.includes('seed')) return { key: 'nut_seed', icon: '🥜' };
+            if (n.includes('salad') || n.includes('raita') || n.includes('cucumber') || n.includes('sprout')) return { key: 'salad_fruit', icon: '🥗' };
+            if (n.includes('apple') || n.includes('pear') || n.includes('papaya') || n.includes('amla') || n.includes('guava') || n.includes('fruit')) return { key: 'fruit', icon: '🍎' };
+            if (n.includes('biryani') || n.includes('pulao') || n.includes('rice') || n.includes('khichdi')) return { key: 'rice_dish', icon: '🍚' };
+            if (n.includes('cheela') || n.includes('chilla') || n.includes('dosa') || n.includes('dhokla') || n.includes('dalia') || n.includes('oats') || n.includes('chapati') || n.includes('roti')) return { key: 'grain_staple', icon: '🌾' };
+            if (n.includes('paneer') || n.includes('curd') || n.includes('dahi') || n.includes('lassi') || n.includes('chaas') || n.includes('milk') || n.includes('cheese')) return { key: 'dairy', icon: '🥛' };
+            return { key: 'vegetable_other', icon: '🥬' };
         }
 
+        const NUTRIENT_ICONS = {
+            protein: '💪',
+            carbs: '🌾',
+            fat: '🥑',
+            calories: '🔥',
+            fibre: '🌿'
+        };
+
+        const nutrients = [
+            { name: 'calories', rem: remCal, target: targetCal, penW: 35.0, rewM: 1.0, val: f => Number(f.energy_kcal) || 0 },
+            { name: 'protein',  rem: remProt, target: targetProt, penW: 35.0, rewM: 1.4, val: f => Number(f.protein_g) || 0 },
+            { name: 'carbs',    rem: remCarb, target: targetCarb, penW: 30.0, rewM: 1.0, val: f => Number(f.carb_g) || 0 },
+            { name: 'fat',      rem: remFat,  target: targetFat,  penW: 45.0, rewM: 0.9, val: f => Number(f.fat_g) || 0 },
+            { name: 'fibre',    rem: remFib,  target: targetFib,  penW: 15.0, rewM: 1.1, val: f => Number(f.fibre_g) || 0 }
+        ];
+
+        const deficits = nutrients.filter(n => n.rem > 0);
+        const totalDefWeight = deficits.reduce((sum, n) => sum + (n.rem / Math.max(1, n.target)) * n.rewM, 0);
+        const isMinMode = mode === 'min';
+
+        const scored = foods.map(f => {
+            const catInfo = getCategory(f.food_name);
+            const fid = Number(f.food_id);
+            let score = 0;
+            const gapClosures = {};
+
+            if (deficits.length > 0 && totalDefWeight > 0) {
+                let reward = 0;
+                let contributingCount = 0;
+
+                for (const n of deficits) {
+                    const wK = ((n.rem / Math.max(1, n.target)) * n.rewM) / totalDefWeight;
+                    const v = n.val(f);
+                    const useful = Math.min(v, n.rem);
+                    const gK = n.rem > 0 ? useful / n.rem : 0;
+                    reward += 100 * wK * gK;
+                    gapClosures[n.name] = gK;
+                    if (gK >= 0.10) contributingCount++;
+                }
+
+                if (deficits.length > 1 && contributingCount >= 2) {
+                    reward += 10 * (contributingCount / deficits.length);
+                }
+                if (isMinMode) {
+                    // Min mode: prioritize minimal excess
+                } else {
+                    reward *= 1.15;
+                }
+                if (catInfo.key === 'sweet_dessert') {
+                    reward -= 18;
+                }
+
+                const penMultiplier = isMinMode ? 1.35 : 0.95;
+                let totalPenalty = 0;
+                for (const n of nutrients) {
+                    const v = n.val(f);
+                    const excess = Math.max(0, v - Math.max(0, n.rem));
+                    const ratio = excess / Math.max(1, n.target);
+                    totalPenalty += (n.penW * penMultiplier) * (ratio + 2.0 * Math.pow(ratio, 2));
+                }
+
+                score = reward - totalPenalty;
+            } else {
+                score = 50.0;
+                const penMultiplier = isMinMode ? 1.4 : 1.0;
+                for (const n of nutrients) {
+                    const v = n.val(f);
+                    const ratio = v / Math.max(1, n.target);
+                    score -= (n.penW * penMultiplier) * (ratio + 1.5 * Math.pow(ratio, 2));
+                }
+                if (catInfo.key === 'sweet_dessert') score -= 20;
+            }
+
+            if (acceptedIds.has(fid)) score += 15;
+
+            // Dynamic Explanations with Nutrient Emojis
+            let exp = "⚖️ Balanced match with minimal excess.";
+            if (deficits.length === 0 || totalDefWeight === 0) {
+                exp = "☀️ Light, low-impact option that fits within today's completed goals.";
+            } else {
+                const minAbs = { protein: 2.0, carbs: 5.0, fat: 1.5, fibre: 1.0, calories: 20.0 };
+                const contributions = [];
+                for (const n of deficits) {
+                    const gc = gapClosures[n.name] || 0;
+                    const fv = n.val(f);
+                    if (gc >= 0.05 && fv >= (minAbs[n.name] || 1.0)) {
+                        contributions.push({ name: n.name, gc });
+                    }
+                }
+                contributions.sort((a, b) => b.gc - a.gc);
+
+                if (contributions.length === 1) {
+                    const n = contributions[0].name;
+                    const icon = NUTRIENT_ICONS[n] || '';
+                    if (contributions[0].gc >= 0.40) {
+                        exp = `${icon} Strong match for your remaining ${n} needs.`;
+                    } else if (contributions[0].gc >= 0.20) {
+                        exp = `${icon} Great match for your remaining ${n} needs.`;
+                    } else {
+                        exp = `${icon} Helps cover your remaining ${n} gap.`;
+                    }
+                } else if (contributions.length >= 2) {
+                    const n1 = contributions[0].name;
+                    const n2 = contributions[1].name;
+                    const icons = (NUTRIENT_ICONS[n1] || '') + (NUTRIENT_ICONS[n2] || '');
+                    const totalGc = contributions[0].gc + contributions[1].gc;
+                    if (totalGc >= 0.50) {
+                        exp = `${icons} Strong match for your ${n1} and ${n2} needs.`;
+                    } else if (totalGc >= 0.25) {
+                        exp = `${icons} Helps cover your ${n1} and ${n2} gaps.`;
+                    } else {
+                        exp = `${icons} Good fit for your ${n1} and ${n2} targets.`;
+                    }
+                }
+            }
+
+            return {
+                food_id: fid,
+                food_code: f.food_code || '',
+                food_name: f.food_name,
+                energy_kcal: parseFloat(f.energy_kcal) || 0,
+                protein_g: parseFloat(f.protein_g) || 0,
+                carb_g: parseFloat(f.carb_g) || 0,
+                fat_g: parseFloat(f.fat_g) || 0,
+                fibre_g: parseFloat(f.fibre_g) || 0,
+                serving_unit: f.serving_unit || 'serving',
+                score: Math.round(score * 10) / 10,
+                explanations: [exp],
+                food_icon: catInfo.icon,
+                category: catInfo.key
+            };
+        });
+
+        scored.sort((a, b) => b.score - a.score);
+
         const maxPerCat = {
-            poultry_meat: 1,
+            poultry_meat: 2,
             egg: 1,
-            chutney_condiment: 1,
             dal_pulse: 2,
             grain_staple: 2,
             dairy: 2,
             soup_broth: 2,
             salad_fruit: 2,
-            vegetable_other: 2
+            vegetable_other: 2,
+            sweet_dessert: 1,
+            nut_seed: 2,
+            rice_dish: 2,
+            fruit: 2
         };
 
         const catCounts = {};
         const diverseFoods = [];
-        for (const f of foods) {
-            const cat = getCategory(f.food_name);
-            const lim = maxPerCat[cat] || 2;
-            if ((catCounts[cat] || 0) >= lim) continue;
+        for (const f of scored) {
+            const lim = maxPerCat[f.category] || 2;
+            if ((catCounts[f.category] || 0) >= lim) continue;
             diverseFoods.push(f);
-            catCounts[cat] = (catCounts[cat] || 0) + 1;
+            catCounts[f.category] = (catCounts[f.category] || 0) + 1;
             if (diverseFoods.length === limit) break;
         }
 
         if (diverseFoods.length < limit) {
-            for (const f of foods) {
+            for (const f of scored) {
                 if (!diverseFoods.includes(f)) diverseFoods.push(f);
                 if (diverseFoods.length === limit) break;
             }
         }
         
-        const fallbackItems = diverseFoods.map(f => {
-            const exp = [];
-            if (remCal > 0 && f.energy_kcal <= remCal) {
-                exp.push(`Fits within remaining ${Math.round(remCal)} kcal daily budget.`);
-            } else if (remCal <= 0) {
-                exp.push("Minimal calorie snack option.");
-            }
-            if (f.fibre_g >= 2.0) {
-                exp.push(`Provides ${f.fibre_g}g fiber without excess calories.`);
-            } else if (remFat <= 0 && f.fat_g <= 1.0) {
-                exp.push("Low fat profile to maintain your daily limit.");
-            } else {
-                exp.push("Nutritious Indian food option.");
-            }
-            return {
-                food_id: f.food_id,
-                food_code: f.food_code || '',
-                food_name: f.food_name,
-                energy_kcal: parseFloat(f.energy_kcal),
-                protein_g: parseFloat(f.protein_g),
-                carb_g: parseFloat(f.carb_g),
-                fat_g: parseFloat(f.fat_g),
-                fibre_g: parseFloat(f.fibre_g),
-                serving_unit: f.serving_unit || 'serving',
-                score: 85.0,
-                explanations: exp
-            };
-        });
-        
         res.json({
-            recommendations: fallbackItems,
-            is_cold_start: true,
+            recommendations: diverseFoods,
+            is_cold_start: (summaries.length < 1),
             model_version: "recommendation_db_fallback"
         });
     } catch (err) {
@@ -401,6 +515,87 @@ router.post('/recommendations/feedback', auth, async (req, res) => {
     } catch (err) {
         console.error('Feedback error:', err);
         res.status(500).json({ error: 'Server error saving feedback: ' + err.message });
+    }
+});
+
+// GET /api/ml/meal-plan
+router.get('/meal-plan', auth, async (req, res) => {
+    try {
+        const mlContext = await getUserMLContext(req.user.id);
+        const targetDate = req.query.date || toLocalDateString(new Date());
+        
+        const mlResult = await fetchMLService(`/meal-plan?date=${encodeURIComponent(targetDate)}`, mlContext);
+        if (mlResult) {
+            return res.json(mlResult);
+        }
+
+        // DB Fallback Meal Plan
+        const p = mlContext.profile;
+        const targetCal = p.recommended_calories || 2000;
+        const targetProt = p.recommended_protein || 150;
+        const targetCarb = p.recommended_carbs || 250;
+        const targetFat = p.recommended_fats || 65;
+        const targetFibre = 25;
+
+        const [foods] = await db.query(
+            `SELECT id, food_name, energy_kcal, protein_g, carb_g, fat_g, fibre_g, serving_unit
+             FROM food_items ORDER BY RAND() LIMIT 20`
+        );
+
+        const mealTypes = ['Breakfast', 'Lunch', 'Snacks', 'Dinner'];
+        const mealFracs = [0.25, 0.35, 0.15, 0.25];
+        const meals = [];
+        let totCal = 0, totProt = 0, totCarb = 0, totFat = 0, totFibre = 0;
+
+        mealTypes.forEach((mt, idx) => {
+            const food = (foods && foods[idx]) || { id: 1, food_name: 'Nutritious Meal', energy_kcal: 400, protein_g: 20, carb_g: 50, fat_g: 10, fibre_g: 5, serving_unit: 'serving' };
+            const cal = Math.round(targetCal * mealFracs[idx]);
+            const serv = Math.max(0.5, Math.round((cal / (food.energy_kcal || 300)) * 10) / 10);
+            const itemCal = Math.round(food.energy_kcal * serv);
+            const itemProt = Math.round(food.protein_g * serv * 10) / 10;
+            const itemCarb = Math.round(food.carb_g * serv * 10) / 10;
+            const itemFat = Math.round(food.fat_g * serv * 10) / 10;
+            const itemFibre = Math.round(food.fibre_g * serv * 10) / 10;
+
+            totCal += itemCal;
+            totProt += itemProt;
+            totCarb += itemCarb;
+            totFat += itemFat;
+            totFibre += itemFibre;
+
+            meals.push({
+                meal_type: mt,
+                food_id: food.id,
+                food_name: food.food_name,
+                servings: serv,
+                serving_unit: food.serving_unit || 'serving',
+                calories: itemCal,
+                protein_g: itemProt,
+                carb_g: itemCarb,
+                fat_g: itemFat,
+                fibre_g: itemFibre,
+                reason: `Balanced ${mt.toLowerCase()} portion to match target macros.`
+            });
+        });
+
+        res.json({
+            target_date: targetDate,
+            total_calories: totCal,
+            total_protein: totProt,
+            total_carbs: totCarb,
+            total_fats: totFat,
+            total_fibre: totFibre,
+            target_calories: targetCal,
+            target_protein: targetProt,
+            target_carbs: targetCarb,
+            target_fats: targetFat,
+            target_fibre: targetFibre,
+            meals,
+            is_cold_start: true
+        });
+    } catch (err) {
+        console.error('Meal plan error:', err);
+        res.status(500).json({ error: 'Server error generating meal plan.' });
     }
 });
 
